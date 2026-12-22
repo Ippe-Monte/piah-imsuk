@@ -37,12 +37,26 @@
 ## โครงไฟล์
 
 ```
+index.html                    ตัวแอพจริง (static PWA ไม่ต้อง build)
+js/config.js                  URL ของ Data API และ Auth
+js/auth.js                    เข้าสู่ระบบ สมัคร Google ออก JWT ต่ออายุ token เอง
+js/api.js                     เรียก Data API พร้อมแนบ token และแปล error เป็นภาษาไทย
+js/ui.js  js/app.js           ชิ้นส่วนหน้าจอ และตัวจัดเส้นทางตามบทบาท
+js/mock.js                    ข้อมูลจำลองสำหรับโหมด ?mock=1
+css/app.css                   ธีมพาสเทล ยกมาจาก prototype
 db/migrations/0001_init.sql   ตาราง enum index constraint trigger
 db/migrations/0002_rls.sql    RLS policy, ฟังก์ชันสิทธิ์, trigger กันแก้ข้ามสิทธิ์
 db/seed/0003_seed.sql         ร้านเปี๊ยะอิ่มสุข + สินค้า 6 รายการ + โปรโมชัน + แบนเนอร์
 docs/SCHEMA.md                คำอธิบายทุกตารางและทุก policy
-prototype/index.html          หน้าจอตัวอย่างครบทุกหน้า (mock data ในเครื่อง)
+prototype/index.html          หน้าจอตัวอย่างเดิม Rev.1.01.01 (mock data ล้วน เก็บไว้อ้างอิง)
 ```
+
+## เปิดใช้งาน
+
+เปิด GitHub Pages ที่ **Settings → Pages → Source: Deploy from a branch → main / (root)**
+แล้วแอพจะอยู่ที่ `https://ippe-monte.github.io/piah-imsuk/`
+
+ดูหน้าจอโดยไม่ต่อเซิร์ฟเวอร์: ต่อท้าย URL ด้วย `?mock=1` (เพิ่ม `&guest=1` เพื่อดูหน้า login)
 
 ## ติดตั้ง
 
@@ -57,9 +71,19 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/seed/0003_seed.sql
 
 เจ้าของร้านตัวจริง: สมัครสมาชิกในแอพ แล้วรัน `SELECT claim_shop('piah-imsuk');` เพื่อรับโอนร้านจากเจ้าของชั่วคราว
 
+## สถานะการต่อหน้าจอเข้ากับฐานข้อมูล
+
+| ส่วน | สถานะ |
+|---|---|
+| เข้าสู่ระบบ / สมัครสมาชิก / Google | ต่อแล้ว |
+| โปรไฟล์ และการสร้างร้านตอนสมัคร | ต่อแล้ว |
+| ลูกค้า: แบนเนอร์ + รายการสินค้า | ต่อแล้ว |
+| ร้านค้า: แดชบอร์ดยอดรวม + รายการสินค้า | ต่อแล้ว |
+| เจ้าของแอพ: ยอดใช้งานรวม | ต่อแล้ว |
+| ตะกร้า สั่งซื้อ ปฏิทิน แชท รีวิว โปรโมชัน รายงาน | ยังไม่ต่อ |
+
 ## สิ่งที่ยังไม่ได้ทำ
 
-- หน้าจอจริงยังไม่ต่อกับฐานข้อมูล — `prototype/index.html` ยังใช้ข้อมูลจำลองใน localStorage
 - ยังไม่มีการชำระเงินออนไลน์ (มีคอลัมน์ `payment_method` / `payment_status` รองรับไว้แล้ว ค่าเริ่มต้นคือเก็บปลายทาง)
 - ค่าจัดส่งมีคอลัมน์ `delivery_fee` แต่ค่าเริ่มต้น 0
 - ค่าธรรมเนียมแพลตฟอร์มมีคอลัมน์ `shops.platform_fee_percent` ค่าเริ่มต้น 0

@@ -1,0 +1,34 @@
+// ข้อมูลจำลองสำหรับโหมด ?mock=1 — ใช้ตรวจเลย์เอาต์โดยไม่ต้องต่อเซิร์ฟเวอร์
+const SHOP = { id: 'mock-shop', name: 'เปี๊ยะอิ่มสุข', slug: 'piah-imsuk',
+  tagline: 'สูตรดั้งเดิม หอมอร่อย...ขนมเปี๊ยะแป้งนุ่ม ไส้แน่น อบสดใหม่ทุกวัน',
+  theme: 'pink', cover: 'linear-gradient(135deg,#F49BBB,#B3A2E6)', logo_url: null,
+  phone: '081-234-5678', address: '123 ถ.สุขใจ จ.นครปฐม', open_hours: '08:00 - 18:00 ทุกวัน', is_active: true };
+const PRODUCTS = [
+  ['ขนมเปี๊ยะไส้ถั่วไข่เค็ม (กล่อง 6 ชิ้น)', 'กล่องของฝาก', 'กล่อง', 180, 48, '🥮'],
+  ['ขนมเปี๊ยะไส้เผือก (กล่อง 6 ชิ้น)',      'กล่องของฝาก', 'กล่อง', 170, 36, '🍠'],
+  ['ขนมเปี๊ยะไส้ทุเรียน (กล่อง 6 ชิ้น)',    'กล่องของฝาก', 'กล่อง', 220, 18, '🥮'],
+  ['ขนมเปี๊ยะชิ้นเดี่ยว ไส้ถั่ว',            'ชิ้นเดี่ยว',  'ชิ้น',   32, 200, '🥠'],
+  ['เปี๊ยะโมจิ ไส้ชาเขียว (กล่อง 4)',        'ของใหม่',    'กล่อง', 150, 24, '🍵'],
+  ['ชุดของขวัญ 12 ชิ้น คละไส้',              'กล่องของฝาก', 'ชุด',   390, 12, '🎁'],
+].map(([name, category, unit, price, stock, icon], i) => ({
+  id: 'p' + i, shop_id: SHOP.id, name, category, unit, price, stock, icon,
+  description: 'อบสดใหม่ทุกวัน', cost: 0, is_active: true, sort_order: i, shops: SHOP }));
+const BANNERS = [
+  { id: 'b1', title: 'ปีใหม่นี้ ส่งความอร่อยให้คนที่คุณรัก', subtitle: 'ชุดของขวัญเริ่มต้น 390.-',
+    icon: '🎁', bg: 'linear-gradient(135deg,#F49BBB,#B3A2E6)', is_active: true, sort_order: 1 },
+  { id: 'b2', title: 'สมัครใหม่วันนี้ รับคูปองส่วนลดทันที', subtitle: 'ใส่โค้ด IMSUK50',
+    icon: '🎟️', bg: 'linear-gradient(135deg,#84C1EE,#7FCFA8)', is_active: true, sort_order: 2 },
+];
+const PROFILE = { id: 'mock-user', role: 'customer', full_name: 'คุณพลอย (ตัวอย่าง)',
+  email: 'ploy@mail.com', phone: '086-111-2222', address: '88/9 เขตบางนา กทม. 10260', photo_url: null };
+
+export function mockQuery(method, path) {
+  const table = path.slice(1).split('?')[0];
+  if (method !== 'GET') return [];
+  if (table === 'products') return PRODUCTS;
+  if (table === 'banners')  return BANNERS;
+  if (table === 'shops')    return [SHOP];
+  if (table === 'profiles') return [PROFILE];
+  return [];
+}
+export const MOCK_USER = { id: 'mock-user', email: PROFILE.email, name: PROFILE.full_name };
