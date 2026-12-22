@@ -5,7 +5,7 @@ export const CONFIG = {
   SUPER_EMAIL: 'monte.ai789@gmail.com',
   APP_NAME: 'เปี๊ยะอิ่มสุข',
   TAGLINE: 'สูตรดั้งเดิม · หอมอร่อย · อบสดใหม่ทุกวัน',
-  VERSION: 'Rev.2.03.00',
+  VERSION: 'Rev.2.03.01',
 };
 // เปิดด้วย ?mock=1 เพื่อดูหน้าจอโดยไม่ต่อเซิร์ฟเวอร์ (ใช้ตอนตรวจเลย์เอาต์)
 export const MOCK = new URLSearchParams(location.search).get('mock') === '1';

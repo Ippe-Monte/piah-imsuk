@@ -107,7 +107,7 @@ function renderAuth() {
     ${googleBtn('เข้าสู่ระบบด้วย Google')}
     <div class="orline">หรือใช้อีเมล</div>
     <div class="field"><label class="fl">อีเมล</label>
-      <input id="lgEmail" inputmode="email" autocomplete="username" placeholder="you@mail.com"></div>
+      <input id="lgEmail" inputmode="email" autocomplete="username" placeholder="you@mail.com" value="${esc(S.lgEmail || '')}"></div>
     ${passwordField('lgPass', 'รหัสผ่าน', '••••••••', 'current-password')}
     <button class="btn" data-act="login">เข้าสู่ระบบ</button>
     <div class="authrow"><button data-act="forgot">ลืมรหัสผ่าน?</button>
@@ -180,11 +180,25 @@ async function doRegister(btn) {
     await auth.signUpEmail({ email, password: pass, name });
     const sess = await auth.getSession();
     S.user = sess?.user;
-    await createProfile({ role: 'customer', full_name: name, email, phone, address: addr });
-    S.err = ''; S.reg = {};
-    toast('ลงทะเบียนสำเร็จ ยินดีต้อนรับค่ะ 💗');
+    try {
+      await createProfile({ role: 'customer', full_name: name, email, phone, address: addr });
+      S.err = ''; S.reg = {};
+      toast('ลงทะเบียนสำเร็จ ยินดีต้อนรับค่ะ 💗');
+    } catch (e) {
+      // บัญชีสร้างแล้วแต่โปรไฟล์ไม่ผ่าน — ให้กรอกต่อหน้าถัดไป ไม่ต้องสมัครใหม่
+      S.err = e.message + ' — กรอกข้อมูลอีกครั้งเพื่อเริ่มใช้งานได้เลย';
+    }
     render();
-  } catch (e) { S.err = e.message; renderRegister(`<div class="err">${esc(e.message)}</div>`); }
+  } catch (e) {
+    // บัญชีถูกสร้างก่อนโปรไฟล์เสมอ ถ้าคนเดิมเคยสมัครค้างไว้ อย่าปล่อยให้ตัน
+    // พาไปหน้าเข้าสู่ระบบพร้อมเติมอีเมลให้ แล้วระบบจะพาไปกรอกโปรไฟล์ต่อเอง
+    if (e.code === 'USER_ALREADY_EXISTS') {
+      S.lgEmail = email; S.authTab = 'login';
+      S.err = 'อีเมลนี้เคยสมัครไว้แล้ว ลองเข้าสู่ระบบด้วยรหัสผ่านเดิมดูค่ะ — ถ้าครั้งก่อนกรอกข้อมูลไม่ครบ ระบบจะพาไปกรอกต่อให้เอง';
+      return renderAuth();
+    }
+    S.err = e.message; renderRegister(`<div class="err">${esc(e.message)}</div>`);
+  }
   finally { busy(btn, false); }
 }
 
