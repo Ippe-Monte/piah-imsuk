@@ -15,6 +15,13 @@ export function toast(text) {
 }
 
 export function closeSheet() { document.getElementById('modalSlot').innerHTML = ''; }
+
+export function openSheet(title, html) {
+  const slot = document.getElementById('modalSlot');
+  slot.innerHTML = `<div class="mask"><div class="sheet"><div class="grab"></div>
+    <h3>${esc(title)}</h3>${html}</div></div>`;
+  slot.querySelector('.mask').onclick = e => { if (e.target.classList.contains('mask')) closeSheet(); };
+}
 // ทุกแผ่นยืนยันต้องมีปุ่มยกเลิกคู่เสมอ เผื่อกดพลาดหรือเปลี่ยนใจ
 export function confirmSheet({ title, message, confirmText = 'ยืนยัน', cancelText = 'ยกเลิก', tone = '', onConfirm }) {
   const slot = document.getElementById('modalSlot');

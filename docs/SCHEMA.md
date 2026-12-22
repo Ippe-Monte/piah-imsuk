@@ -7,7 +7,7 @@ Neon project `green-breeze-58428472` · branch `main` · database `neondb` · Po
 | ตาราง | เก็บอะไร | คีย์สำคัญ |
 |---|---|---|
 | `profiles` | ผู้ใช้ทุกคน: ชื่อ อีเมล เบอร์ ที่อยู่ บทบาท | `id` = JWT `sub` จาก Neon Auth |
-| `shops` | ร้านค้า (รองรับหลายร้าน) ชื่อ โลโก้ ธีม ที่อยู่ เวลาเปิด | `owner_id` → `profiles` |
+| `shops` | ร้านเดียวของแอพ ชื่อ โลโก้ ธีม ที่อยู่ เวลาเปิด | `owner_id` → `profiles`, มีได้แถวเดียว (`shops_only_one`) |
 | `products` | สินค้าพร้อมราคาขายและต้นทุน | `shop_id` → `shops` |
 | `promotions` | โค้ดส่วนลด แบบ % หรือบาท ขั้นต่ำ วันหมดอายุ | unique `(shop_id, upper(code))` |
 | `shop_events` | แคมเปญ/เทศกาล ที่เปลี่ยนธีมหน้าร้าน | `shop_id` → `shops` |
@@ -38,6 +38,9 @@ Neon project `green-breeze-58428472` · branch `main` · database `neondb` · Po
 | ร้านค้าแก้ยอดเงินของออเดอร์ไม่ได้ | trigger `orders_guard_update` |
 | ลูกค้ายกเลิกได้เฉพาะตอนร้านยังไม่รับ | trigger `orders_guard_update` |
 | ผู้ใช้เปลี่ยนบทบาทตัวเองไม่ได้ | trigger `profiles_guard` |
+| มีร้านได้แถวเดียว สร้างร้านที่สองไม่ได้ | unique index `shops_only_one` |
+| ฝั่งแอพสร้างร้านไม่ได้เลย | ไม่มี policy INSERT บน `shops` |
+| เจ้าของแอพตั้งตัวเองเป็นเจ้าของร้านไม่ได้ | `set_shop_owner()` |
 
 ## ผลข้างเคียงอัตโนมัติ
 
@@ -57,6 +60,8 @@ Neon project `green-breeze-58428472` · branch `main` · database `neondb` · Po
 | `messages` | ห้องแชทของตัวเอง | ห้องแชทของร้านตัวเอง | — |
 | `reviews` | อ่านได้ทุกอัน เขียนได้เฉพาะออเดอร์ที่ส่งแล้วของตัวเอง | อ่านได้ | ลบได้ |
 | `app_settings` | อ่านได้ | อ่านได้ | แก้ได้ |
+
+เจ้าของแอพกำหนดเจ้าของร้านด้วย `SELECT set_shop_owner('อีเมล');` และดูสถานะด้วย `SELECT shop_owner_info();`
 
 เจ้าของแอพดูยอดรวมผ่าน `SELECT platform_stats();` ซึ่งคืนจำนวนร้าน ลูกค้า ออเดอร์ GMV และยอดรายร้าน โดยไม่เปิดเผยรายละเอียดออเดอร์หรือข้อมูลลูกค้า
 

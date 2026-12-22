@@ -22,8 +22,13 @@ const BANNERS = [
 const PROFILE = { id: 'mock-user', role: 'customer', full_name: 'คุณพลอย (ตัวอย่าง)',
   email: 'ploy@mail.com', phone: '086-111-2222', address: '88/9 เขตบางนา กทม. 10260', photo_url: null };
 
-export function mockQuery(method, path) {
+export function mockQuery(method, path, body) {
   const table = path.slice(1).split('?')[0];
+  if (table === 'rpc/platform_stats') return { shops: 1, customers: 3, orders_total: 0,
+    orders_this_month: 0, gmv: 0, per_shop: [{ id: SHOP.id, name: SHOP.name, delivered: 0, revenue: 0 }] };
+  if (table === 'rpc/shop_owner_info') return { shop_name: SHOP.name, owner_id: 'seed_owner_imsuk',
+    is_placeholder: true, owner_name: null, owner_email: null };
+  if (method === 'PATCH' && table === 'shops') { Object.assign(SHOP, body); return [SHOP]; }
   if (method !== 'GET') return [];
   if (table === 'products') return PRODUCTS;
   if (table === 'banners')  return BANNERS;

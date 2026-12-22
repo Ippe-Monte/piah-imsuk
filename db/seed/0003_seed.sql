@@ -56,19 +56,5 @@ INSERT INTO app_settings (key, value) VALUES
   ('commerce', '{"payment_online":false,"payment_methods":["cod","transfer"],"delivery_fee_default":0,"platform_fee_percent_default":0}'::jsonb)
 ON CONFLICT (key) DO NOTHING;
 
--- เจ้าของตัวจริงรับโอนร้านหลังสมัครสมาชิก:  SELECT claim_shop('piah-imsuk');
-CREATE OR REPLACE FUNCTION claim_shop(p_slug text) RETURNS uuid
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, auth AS $fn$
-DECLARE uid text := auth.user_id(); v_id uuid;
-BEGIN
-  IF uid IS NULL THEN RAISE EXCEPTION 'ต้องเข้าสู่ระบบก่อน'; END IF;
-  IF NOT EXISTS (SELECT 1 FROM profiles WHERE id = uid) THEN
-    RAISE EXCEPTION 'ยังไม่มีโปรไฟล์ในระบบ';
-  END IF;
-  SELECT id INTO v_id FROM shops WHERE slug = p_slug AND owner_id LIKE 'seed\_%';
-  IF v_id IS NULL THEN RAISE EXCEPTION 'ไม่พบร้านที่รอรับมอบสิทธิ์'; END IF;
-  UPDATE shops SET owner_id = uid WHERE id = v_id;
-  UPDATE profiles SET role = 'shop' WHERE id = uid AND role = 'customer';
-  RETURN v_id;
-END $fn$;
-GRANT EXECUTE ON FUNCTION claim_shop(text) TO authenticated;
+-- เจ้าของร้านตัวจริงถูกกำหนดจากหน้าเจ้าของแอพ ด้วย set_shop_owner('อีเมล')
+-- ดู db/migrations/0004_single_shop.sql

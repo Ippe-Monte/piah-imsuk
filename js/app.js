@@ -5,7 +5,7 @@ import { api } from './api.js';
 import { MOCK_USER } from './mock.js';
 import { esc, THB, toast, confirmSheet, busy, scenery, topBar, bottomNav,
          emptyState, errorState, skeletons, GOOGLE_G,
-         passwordField, togglePassword } from './ui.js';
+         passwordField, togglePassword, openSheet, closeSheet } from './ui.js';
 
 const S = {
   user: null,       // บัญชีจาก Neon Auth
@@ -13,8 +13,8 @@ const S = {
   shop: null,       // ร้านของผู้ใช้ (ถ้าเป็นร้านค้า)
   tab: 'home',
   authTab: 'login',
-  regRole: 'customer',
   reg: {},
+  draft: {},
   err: '',
 };
 const $ = id => document.getElementById(id);
@@ -26,9 +26,14 @@ async function boot() {
   wireDelegates();
   showSplash();
   try {
-    const guest = new URLSearchParams(location.search).has('guest');
-    if (MOCK && !guest) { S.user = MOCK_USER; S.profile = (await api.select('profiles'))[0]; }
-    else if (MOCK) { /* ?mock=1&guest : ดูหน้า login */ }
+    const qp = new URLSearchParams(location.search);
+    if (MOCK && !qp.has('guest')) {
+      S.user = MOCK_USER;
+      S.profile = { ...(await api.select('profiles'))[0] };
+      const as = qp.get('as');                       // ?as=shop | ?as=super สำหรับตรวจหน้าจอ
+      if (as === 'shop')  { S.profile.role = 'shop';  S.shop = (await api.select('shops'))[0]; }
+      if (as === 'super') { S.profile.role = 'super'; }
+    }
     else {
       const sess = await auth.getSession();
       if (sess) { S.user = sess.user; await loadProfile(); }
@@ -106,37 +111,28 @@ function renderAuth() {
 }
 
 function renderRegister(errHtml) {
-  const isShop = S.regRole === 'shop';
   const v = k => esc(S.reg[k] || '');
-  const roles = [['customer','🛍️','ลูกค้า','สั่งซื้อสินค้า'], ['shop','🏪','ร้านค้า','เปิดร้านขายของ']];
   authShell(`
     <h2 class="authh">สมัครสมาชิก</h2>${errHtml}
-    <label class="fl">สมัครในฐานะ</label>
-    <div class="rolepick">${roles.map(r => `
-      <button class="${S.regRole === r[0] ? 'on' : ''}" data-role="${r[0]}">
-        <span class="ic">${r[1]}</span>${r[2]}<small>${r[3]}</small></button>`).join('')}</div>
-    ${isShop ? `
-      <div class="field"><label class="fl">ชื่อร้าน *</label><input id="rgShop" value="${v('rgShop')}" placeholder="เช่น เปี๊ยะอิ่มสุข สาขา 2"></div>
-      <div class="field"><label class="fl">ชื่อเจ้าของร้าน / ผู้ติดต่อ *</label><input id="rgName" value="${v('rgName')}" placeholder="ชื่อ-นามสกุล"></div>
-      <div class="field"><label class="fl">เวลาเปิด-ปิดร้าน</label><input id="rgOpen" value="${v('rgOpen')}" placeholder="เช่น 08:00 - 18:00 ทุกวัน"></div>`
-    : `<div class="field"><label class="fl">ชื่อ-นามสกุล *</label><input id="rgName" value="${v('rgName')}" placeholder="เช่น สมหญิง ใจดี"></div>`}
-    <div class="field"><label class="fl">เบอร์โทรศัพท์${isShop ? 'ร้าน' : ''} *</label>
+    <div class="field"><label class="fl">ชื่อ-นามสกุล *</label>
+      <input id="rgName" value="${v('rgName')}" placeholder="เช่น สมหญิง ใจดี"></div>
+    <div class="field"><label class="fl">เบอร์โทรศัพท์ *</label>
       <input id="rgPhone" inputmode="tel" value="${v('rgPhone')}" placeholder="08x-xxx-xxxx"></div>
     <div class="field"><label class="fl">อีเมล *</label>
       <input id="rgEmail" inputmode="email" value="${v('rgEmail')}" placeholder="you@mail.com"></div>
-    <div class="field"><label class="fl">ที่อยู่${isShop ? 'ร้าน' : 'สำหรับจัดส่ง'} *</label>
+    <div class="field"><label class="fl">ที่อยู่สำหรับจัดส่ง *</label>
       <textarea id="rgAddr" placeholder="บ้านเลขที่ ถนน ตำบล อำเภอ จังหวัด รหัสไปรษณีย์">${v('rgAddr')}</textarea></div>
     ${passwordField('rgPass', 'รหัสผ่าน *', 'อย่างน้อย 8 ตัวอักษร', 'new-password')}
     ${passwordField('rgPass2', 'ยืนยันรหัสผ่าน *', 'พิมพ์รหัสผ่านอีกครั้ง', 'new-password')}
     <button class="btn green" data-act="register">ลงทะเบียน</button>
     <div class="orline">หรือ</div>
     ${googleBtn('สมัครด้วย Google')}
-    <div class="adminhint">🛡️ สิทธิ์เจ้าของแอพ (Superadmin) สงวนไว้สำหรับบัญชี <b>${esc(CONFIG.SUPER_EMAIL)}</b> เท่านั้น ไม่เปิดให้สมัครใหม่</div>
+    <div class="adminhint">แอพนี้มีร้านเดียวคือ <b>เปี๊ยะอิ่มสุข</b> สิทธิ์เจ้าของร้านและเจ้าของแอพกำหนดจากหลังบ้าน ไม่เปิดให้สมัครเอง</div>
     <div class="authback"><button data-act="toLogin">‹ กลับไปหน้าเข้าสู่ระบบ</button></div>`);
 }
 
 function captureReg() {
-  ['rgShop','rgName','rgOpen','rgPhone','rgEmail','rgAddr'].forEach(id => {
+  ['rgName','rgPhone','rgEmail','rgAddr'].forEach(id => {
     const n = $(id); if (n) S.reg[id] = n.value;
   });
 }
@@ -166,11 +162,9 @@ async function doGoogle(btn) {
 async function doRegister(btn) {
   captureReg();
   const g = k => (S.reg[k] || '').trim();
-  const isShop = S.regRole === 'shop';
   const name = g('rgName'), phone = g('rgPhone'), email = g('rgEmail'), addr = g('rgAddr');
   const pass = $('rgPass')?.value || '', pass2 = $('rgPass2')?.value || '';
-  if (isShop && !g('rgShop')) return toast('กรุณากรอกชื่อร้าน');
-  if (!name)  return toast(isShop ? 'กรุณากรอกชื่อเจ้าของร้าน' : 'กรุณากรอกชื่อ-นามสกุล');
+  if (!name)  return toast('กรุณากรอกชื่อ-นามสกุล');
   if (!/^[0-9+\-\s]{9,15}$/.test(phone)) return toast('รูปแบบเบอร์โทรศัพท์ไม่ถูกต้อง');
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return toast('รูปแบบอีเมลไม่ถูกต้อง');
   if (!addr) return toast('กรุณากรอกที่อยู่');
@@ -182,10 +176,9 @@ async function doRegister(btn) {
     await auth.signUpEmail({ email, password: pass, name });
     const sess = await auth.getSession();
     S.user = sess?.user;
-    await createProfile({ role: S.regRole, full_name: name, email, phone, address: addr,
-                          shopName: g('rgShop'), openHours: g('rgOpen') });
+    await createProfile({ role: 'customer', full_name: name, email, phone, address: addr });
     S.err = ''; S.reg = {};
-    toast(isShop ? 'เปิดร้านสำเร็จ ยินดีต้อนรับค่ะ 🏪' : 'ลงทะเบียนสำเร็จ ยินดีต้อนรับค่ะ 💗');
+    toast('ลงทะเบียนสำเร็จ ยินดีต้อนรับค่ะ 💗');
     render();
   } catch (e) { S.err = e.message; renderRegister(`<div class="err">${esc(e.message)}</div>`); }
   finally { busy(btn, false); }
@@ -196,41 +189,27 @@ function roleFor(email, picked) {
   return (email || '').trim().toLowerCase() === CONFIG.SUPER_EMAIL ? 'super' : picked;
 }
 
-async function createProfile({ role, full_name, email, phone, address, shopName, openHours }) {
+// แอพนี้มีร้านเดียว ร้านถูกตั้งไว้แล้วในฐานข้อมูล ผู้สมัครจึงเป็นลูกค้าเสมอ
+// สิทธิ์เจ้าของร้านตั้งจากหน้าเจ้าของแอพ (set_shop_owner) ไม่ใช่จากการสมัคร
+async function createProfile({ role, full_name, email, phone, address }) {
   const uid = await auth.currentUserId();
-  role = roleFor(email, role);
-  const [p] = await api.insert('profiles', { id: uid, role, full_name, email, phone, address });
+  const [p] = await api.insert('profiles', { id: uid, role: roleFor(email, role), full_name, email, phone, address });
   S.profile = p;
-  if (role === 'shop' && shopName) {
-    const slug = 'shop-' + uid.slice(0, 8).toLowerCase().replace(/[^a-z0-9]/g, '0');
-    const [sh] = await api.insert('shops', { owner_id: uid, name: shopName, slug,
-      tagline: 'ยินดีต้อนรับสู่ร้านของเรา', theme: 'green',
-      cover: 'linear-gradient(135deg,#7FCFA8,#84C1EE)', phone, address,
-      open_hours: openHours || '09:00 - 18:00' });
-    S.shop = sh;
-  }
 }
 
 /* ---- ผู้ใช้ที่เข้าด้วย Google ครั้งแรกยังไม่มีโปรไฟล์ ต้องกรอกเพิ่ม ---- */
 function renderCompleteProfile() {
-  const roles = [['customer','🛍️','ลูกค้า','สั่งซื้อสินค้า'], ['shop','🏪','ร้านค้า','เปิดร้านขายของ']];
   const isSuper = (S.user?.email || '').toLowerCase() === CONFIG.SUPER_EMAIL;
-  const isShop = !isSuper && S.regRole === 'shop';
   authShell(`
     <h2 class="authh">อีกนิดเดียว</h2>
     <p class="muted" style="margin-top:-8px">เข้าสู่ระบบด้วย <b>${esc(S.user?.email || '')}</b> แล้ว กรอกข้อมูลเพิ่มเพื่อเริ่มใช้งาน</p>
     ${S.err ? `<div class="err">${esc(S.err)}</div>` : ''}
-    ${isSuper ? `<div class="adminhint" style="margin:0 0 14px">🛡️ บัญชีนี้คือ <b>เจ้าของแอพ</b> ระบบตั้งสิทธิ์ให้อัตโนมัติ</div>` : `
-    <label class="fl">ใช้งานในฐานะ</label>
-    <div class="rolepick">${roles.map(r => `
-      <button class="${S.regRole === r[0] ? 'on' : ''}" data-role="${r[0]}">
-        <span class="ic">${r[1]}</span>${r[2]}<small>${r[3]}</small></button>`).join('')}</div>`}
-    ${isShop ? `<div class="field"><label class="fl">ชื่อร้าน *</label><input id="rgShop" value="${esc(S.reg.rgShop || '')}"></div>` : ''}
+    ${isSuper ? `<div class="adminhint" style="margin:0 0 14px">🛡️ บัญชีนี้คือ <b>เจ้าของแอพ</b> ระบบตั้งสิทธิ์ให้อัตโนมัติ</div>` : ''}
     <div class="field"><label class="fl">ชื่อ-นามสกุล *</label>
       <input id="rgName" value="${esc(S.reg.rgName || S.user?.name || '')}"></div>
     <div class="field"><label class="fl">เบอร์โทรศัพท์ *</label>
       <input id="rgPhone" inputmode="tel" value="${esc(S.reg.rgPhone || '')}" placeholder="08x-xxx-xxxx"></div>
-    <div class="field"><label class="fl">ที่อยู่${isShop ? 'ร้าน' : 'สำหรับจัดส่ง'} *</label>
+    <div class="field"><label class="fl">ที่อยู่สำหรับจัดส่ง *</label>
       <textarea id="rgAddr">${esc(S.reg.rgAddr || '')}</textarea></div>
     <button class="btn" data-act="completeProfile">เริ่มใช้งาน</button>
     <div class="authback"><button data-act="logout">ออกจากระบบ</button></div>`);
@@ -239,16 +218,13 @@ function renderCompleteProfile() {
 async function doCompleteProfile(btn) {
   captureReg();
   const g = k => (S.reg[k] || '').trim();
-  const isSuper = (S.user?.email || '').toLowerCase() === CONFIG.SUPER_EMAIL;
-  const isShop = !isSuper && S.regRole === 'shop';
-  if (isShop && !g('rgShop')) return toast('กรุณากรอกชื่อร้าน');
   if (!g('rgName')) return toast('กรุณากรอกชื่อ-นามสกุล');
   if (!/^[0-9+\-\s]{9,15}$/.test(g('rgPhone'))) return toast('รูปแบบเบอร์โทรศัพท์ไม่ถูกต้อง');
   if (!g('rgAddr')) return toast('กรุณากรอกที่อยู่');
   busy(btn, true, 'กำลังบันทึก…');
   try {
-    await createProfile({ role: isShop ? 'shop' : 'customer', full_name: g('rgName'), email: S.user.email,
-      phone: g('rgPhone'), address: g('rgAddr'), shopName: g('rgShop'), openHours: '' });
+    await createProfile({ role: 'customer', full_name: g('rgName'), email: S.user.email,
+      phone: g('rgPhone'), address: g('rgAddr') });
     S.err = ''; S.reg = {}; render();
   } catch (e) { S.err = e.message; renderCompleteProfile(); }
   finally { busy(btn, false); }
@@ -381,6 +357,7 @@ const SUPER_TABS = [
 
 async function renderSuper() {
   if (S.tab === 'more') return renderMore(SUPER_TABS);
+  if (S.tab === 'shops') return renderSuperShop();
   if (S.tab !== 'home') return shell(SUPER_TABS.find(t => t.k === S.tab).t, 'Superadmin', {},
     emptyState('🚧', 'หน้านี้กำลังต่อเข้ากับฐานข้อมูล จะเปิดใช้ในรอบถัดไป'), SUPER_TABS);
 
@@ -408,6 +385,136 @@ async function renderSuper() {
   } catch (e) { el.screen.innerHTML = errorState(e.message); }
 }
 
+async function renderSuperShop() {
+  shell('ร้านค้า', 'Superadmin', {}, skeletons(2), SUPER_TABS);
+  try {
+    const info = await api.rpc('shop_owner_info');
+    el.screen.innerHTML = `
+      <div class="notice">แอพนี้มีร้านเดียวคือ <b>${esc(info.shop_name)}</b> สร้างร้านเพิ่มไม่ได้ —
+        หน้านี้ใช้กำหนดว่าใครคือเจ้าของร้าน</div>
+      <div class="card">
+        <div class="muted">เจ้าของร้านปัจจุบัน</div>
+        ${info.is_placeholder
+          ? `<div class="row" style="margin-top:7px"><span class="chip y">ยังไม่ได้กำหนด</span></div>
+             <div class="muted" style="margin-top:7px;line-height:1.6">ตอนนี้ร้านยังอยู่ใต้เจ้าของชั่วคราวที่ระบบตั้งไว้ ยังไม่มีคนจริงเข้าถึงหลังร้านได้</div>`
+          : `<b style="font-size:15px">${esc(info.owner_name || '-')}</b>
+             <div class="muted">${esc(info.owner_email || '')}</div>`}
+      </div>
+      <div class="card">
+        <b>กำหนดเจ้าของร้าน</b>
+        <p class="muted" style="margin:6px 0 10px;line-height:1.6">
+          เจ้าของร้านต้องสมัครสมาชิกในแอพก่อน แล้วค่อยใส่อีเมลที่นี่ —
+          บัญชีนั้นจะเปลี่ยนจากลูกค้าเป็นเจ้าของร้านทันที และคนเดิม (ถ้ามี) จะกลับเป็นลูกค้า</p>
+        <div class="field"><label class="fl">อีเมลของเจ้าของร้าน</label>
+          <input id="ownerEmail" inputmode="email" placeholder="owner@mail.com"></div>
+        <button class="btn" data-act="setOwner">ตั้งเป็นเจ้าของร้าน</button>
+      </div>`;
+  } catch (e) { el.screen.innerHTML = errorState(e.message); }
+}
+
+async function doSetOwner(btn) {
+  const email = ($('ownerEmail')?.value || '').trim();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return toast('รูปแบบอีเมลไม่ถูกต้อง');
+  confirmSheet({
+    title: 'กำหนดเจ้าของร้าน',
+    message: `ให้ ${email} เป็นเจ้าของร้านเปี๊ยะอิ่มสุข และเข้าถึงออเดอร์ สินค้า และยอดขายทั้งหมดของร้าน ยืนยันไหมคะ`,
+    confirmText: 'ยืนยัน', cancelText: 'ยกเลิก',
+    onConfirm: async () => {
+      busy(btn, true, 'กำลังตั้งค่า…');
+      try {
+        const r = await api.rpc('set_shop_owner', { p_email: email });
+        toast(`ตั้ง ${r.owner_name || email} เป็นเจ้าของร้านแล้ว`);
+        renderSuperShop();
+      } catch (e) { toast(e.message); }
+      finally { busy(btn, false); }
+    },
+  });
+}
+
+/* ===================== ปรับแต่งหน้าร้าน (เจ้าของร้าน) ===================== */
+const COVERS = [
+  'linear-gradient(135deg,#F49BBB,#B3A2E6)', 'linear-gradient(135deg,#84C1EE,#7FCFA8)',
+  'linear-gradient(135deg,#F3CF6B,#F49BBB)', 'linear-gradient(135deg,#B3A2E6,#84C1EE)',
+  'linear-gradient(135deg,#7FCFA8,#F3CF6B)', 'linear-gradient(135deg,#FFB8D0,#FFE6EE)',
+];
+const THEMES = [['pink','#F49BBB'], ['green','#7FCFA8'], ['blue','#84C1EE'], ['purple','#B3A2E6'], ['yellow','#F3CF6B']];
+
+function openShopEditor() {
+  const sh = S.shop; if (!sh) return;
+  S.draft = { cover: sh.cover, theme: sh.theme, logo_url: sh.logo_url || null };
+  openSheet('ปรับแต่งหน้าร้าน', `
+    <div class="field"><label class="fl">โลโก้ร้าน</label>
+      <div class="row">
+        <div id="logoPrev" class="av" style="width:64px;height:64px;border-radius:18px;background:var(--pink-s)">
+          ${sh.logo_url ? `<img src="${esc(sh.logo_url)}" style="width:100%;height:100%;object-fit:cover">` : '🏪'}</div>
+        <div class="grow"><div class="muted">ไฟล์ .jpg หรือ .png ย่อให้อัตโนมัติ</div>
+          <input type="file" accept="image/*" id="logoFile" style="margin-top:7px;padding:7px;font-size:12px"></div>
+      </div></div>
+    <div class="field"><label class="fl">ชื่อร้าน *</label><input id="shName" value="${esc(sh.name)}"></div>
+    <div class="field"><label class="fl">คำโปรย</label><textarea id="shTag">${esc(sh.tagline || '')}</textarea></div>
+    <div class="field"><label class="fl">เบอร์โทรศัพท์</label><input id="shPhone" value="${esc(sh.phone || '')}"></div>
+    <div class="field"><label class="fl">ที่อยู่ร้าน</label><textarea id="shAddr">${esc(sh.address || '')}</textarea></div>
+    <div class="field"><label class="fl">เวลาเปิด-ปิด</label><input id="shOpen" value="${esc(sh.open_hours || '')}"></div>
+    <div class="field"><label class="fl">ภาพหน้าปก</label>
+      <div id="coverPrev" style="height:56px;border-radius:13px;background:${esc(sh.cover)}"></div>
+      <div class="swatches" style="margin-top:9px">${COVERS.map(c => `
+        <button class="swatch${sh.cover === c ? ' on' : ''}" data-cover="${esc(c)}" style="background:${esc(c)};width:52px"></button>`).join('')}</div></div>
+    <div class="field"><label class="fl">สีธีมร้าน</label>
+      <div class="swatches">${THEMES.map(t => `
+        <button class="swatch${sh.theme === t[0] ? ' on' : ''}" data-theme="${t[0]}" style="background:${t[1]}"></button>`).join('')}</div></div>
+    <div class="row">
+      <button class="btn ghost" data-act="closeSheet">ยกเลิก</button>
+      <button class="btn" data-act="saveShop">บันทึก</button>
+    </div>`);
+
+  // อัปโหลดโลโก้: ย่อเป็น 256px ก่อน จะได้ไม่แบกไฟล์ใหญ่ไว้ในฐานข้อมูล
+  $('logoFile')?.addEventListener('change', async ev => {
+    const f = ev.target.files?.[0]; if (!f) return;
+    if (!/^image\//.test(f.type)) return toast('กรุณาเลือกไฟล์รูปภาพ');
+    if (f.size > 5 * 1024 * 1024) return toast('ไฟล์ใหญ่เกิน 5 MB');
+    try {
+      const url = await shrinkImage(f, 256);
+      S.draft.logo_url = url;
+      $('logoPrev').innerHTML = `<img src="${url}" style="width:100%;height:100%;object-fit:cover">`;
+    } catch { toast('อ่านไฟล์รูปไม่สำเร็จ'); }
+  });
+}
+
+function shrinkImage(file, size) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const c = document.createElement('canvas');
+      c.width = c.height = size;
+      const ctx = c.getContext('2d');
+      const side = Math.min(img.width, img.height);           // ครอบตรงกลางเป็นสี่เหลี่ยมจัตุรัส
+      ctx.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, size, size);
+      URL.revokeObjectURL(img.src);
+      resolve(c.toDataURL('image/jpeg', 0.85));
+    };
+    img.onerror = reject;
+    img.src = URL.createObjectURL(file);
+  });
+}
+
+async function saveShop(btn) {
+  const name = ($('shName')?.value || '').trim();
+  if (!name) return toast('กรุณากรอกชื่อร้าน');
+  busy(btn, true, 'กำลังบันทึก…');
+  try {
+    const patch = {
+      name, tagline: ($('shTag')?.value || '').trim(),
+      phone: ($('shPhone')?.value || '').trim(), address: ($('shAddr')?.value || '').trim(),
+      open_hours: ($('shOpen')?.value || '').trim(),
+      cover: S.draft.cover, theme: S.draft.theme, logo_url: S.draft.logo_url,
+    };
+    const [sh] = await api.update('shops', { id: `eq.${S.shop.id}` }, patch);
+    S.shop = sh || { ...S.shop, ...patch };
+    closeSheet(); toast('บันทึกหน้าร้านแล้ว'); render();
+  } catch (e) { toast(e.message); }
+  finally { busy(btn, false); }
+}
+
 /* ===================== เพิ่มเติม ===================== */
 async function renderMore(tabs) {
   const p = S.profile;
@@ -422,24 +529,22 @@ async function renderMore(tabs) {
       <span class="chip">${roleTh}</span></div>
       ${p.address ? `<div class="sep"></div><div class="muted" style="line-height:1.7">📍 ${esc(p.address)}</div>` : ''}
     </div>
-    <div id="claimSlot"></div>
+    <div id="extraSlot"></div>
     <div class="notice">กำลังต่อหน้าจอเข้ากับฐานข้อมูลทีละส่วน ตอนนี้ใช้ได้แล้ว: เข้าสู่ระบบ สมัครสมาชิก โปรไฟล์ รายการสินค้า และยอดรวม</div>
     <button class="btn ghost" data-act="logoutAsk">ออกจากระบบ</button>
     <div class="muted" style="text-align:center;margin-top:12px;font-family:ui-monospace,monospace;font-size:11px">${esc(CONFIG.VERSION)}</div>`,
     tabs);
 
-  if (p.role !== 'shop') return;
-  try {
-    const rows = await api.select('shops', { slug: 'eq.piah-imsuk', select: 'id,name,slug,owner_id', limit: 1 });
-    const c = rows?.[0];
-    if (!c?.owner_id?.startsWith('seed_')) return;
-    const slot = document.getElementById('claimSlot');
-    if (!slot) return;
-    slot.innerHTML = `<div class="card" style="border-left:4px solid var(--green)">
-      <b>🏪 รับโอนร้าน ${esc(c.name)}</b>
-      <div class="muted" style="margin-top:4px;line-height:1.6">ร้านนี้ถูกตั้งไว้ล่วงหน้าพร้อมสินค้า 6 รายการ โปรโมชัน และแคมเปญ ยังรอเจ้าของตัวจริงมารับ</div>
-      <button class="btn green sm" style="width:100%;margin-top:10px" data-act="claimAsk">รับโอนร้านนี้มาเป็นของฉัน</button></div>`;
-  } catch { /* ไม่สำคัญพอจะทำให้หน้าพัง */ }
+  if (p.role !== 'shop' || !S.shop) return;
+  const slot = document.getElementById('extraSlot');
+  if (!slot) return;
+  slot.innerHTML = `<div class="card">
+    <div class="between"><b>🏪 หน้าร้านของคุณ</b>
+      <button class="btn sm ghost" data-act="editShop">ปรับแต่ง</button></div>
+    <div class="muted" style="margin-top:6px;line-height:1.7">
+      ${esc(S.shop.name)}<br>${esc(S.shop.tagline || '')}</div>
+    <div style="height:46px;border-radius:12px;margin-top:10px;background:${esc(S.shop.cover)}"></div>
+  </div>`;
 }
 
 /* ===================== events ===================== */
@@ -448,13 +553,29 @@ function wireDelegates() {
     const tabBtn = ev.target.closest('[data-tab]');
     if (tabBtn) { S.tab = tabBtn.dataset.tab; return render(); }
 
-    const roleBtn = ev.target.closest('[data-role]');
-    if (roleBtn) { captureReg(); S.regRole = roleBtn.dataset.role; return render2(); }
-
+    const cov = ev.target.closest('[data-cover]');
+    if (cov) {
+      S.draft.cover = cov.dataset.cover;
+      document.getElementById('coverPrev').style.background = S.draft.cover;
+      cov.parentNode.querySelectorAll('.swatch').forEach(x => x.classList.remove('on'));
+      cov.classList.add('on');
+      return;
+    }
+    const th = ev.target.closest('[data-theme]');
+    if (th) {
+      S.draft.theme = th.dataset.theme;
+      th.parentNode.querySelectorAll('.swatch').forEach(x => x.classList.remove('on'));
+      th.classList.add('on');
+      return;
+    }
     const b = ev.target.closest('[data-act]');
     if (!b) return;
     const act = b.dataset.act;
     if (act === 'togglePw')   return togglePassword(b);
+    if (act === 'editShop')   return openShopEditor();
+    if (act === 'saveShop')   return saveShop(b);
+    if (act === 'closeSheet') return closeSheet();
+    if (act === 'setOwner')   return doSetOwner(b);
     if (act === 'login')      return doLogin(b);
     if (act === 'google')     return doGoogle(b);
     if (act === 'register')   return doRegister(b);
@@ -464,28 +585,11 @@ function wireDelegates() {
     if (act === 'forgot')     return toast('ยังไม่เปิดใช้ — รอบถัดไปจะส่งลิงก์ตั้งรหัสใหม่ทางอีเมล');
     if (act === 'retry')      return render();
     if (act === 'logout')     return doLogout();
-    if (act === 'claimAsk')   return confirmSheet({
-      title: 'รับโอนร้านเปี๊ยะอิ่มสุข',
-      message: 'ร้านนี้พร้อมสินค้าและโปรโมชันจะย้ายมาอยู่ใต้บัญชีของคุณ ทำครั้งเดียวและย้อนกลับเองไม่ได้ ยืนยันไหมคะ',
-      confirmText: 'รับโอนร้าน', cancelText: 'ยกเลิก', tone: 'green', onConfirm: doClaim });
     if (act === 'logoutAsk')  return confirmSheet({
       title: 'ออกจากระบบ', message: 'ต้องการออกจากระบบใช่ไหมคะ',
       confirmText: 'ออกจากระบบ', cancelText: 'ยกเลิก', onConfirm: doLogout });
   });
 }
-// เลือกบทบาทตอนสมัคร / ตอนกรอกโปรไฟล์เพิ่ม ใช้ตัวเรนเดอร์คนละตัว
-function render2() { S.user && !S.profile ? renderCompleteProfile() : renderAuth(); }
-
-async function doClaim() {
-  try {
-    await api.rpc('claim_shop', { p_slug: 'piah-imsuk' });
-    await loadProfile();
-    S.tab = 'home';
-    toast('รับโอนร้านเรียบร้อยแล้วค่ะ 🏪');
-    render();
-  } catch (e) { toast(e.message); }
-}
-
 async function doLogout() {
   await auth.signOut();
   Object.assign(S, { user: null, profile: null, shop: null, tab: 'home', authTab: 'login', reg: {}, err: '' });
