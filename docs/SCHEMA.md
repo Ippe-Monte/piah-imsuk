@@ -38,6 +38,9 @@ Neon project `green-breeze-58428472` · branch `main` · database `neondb` · Po
 | ร้านค้าแก้ยอดเงินของออเดอร์ไม่ได้ | trigger `orders_guard_update` |
 | ลูกค้ายกเลิกได้เฉพาะตอนร้านยังไม่รับ | trigger `orders_guard_update` |
 | ผู้ใช้เปลี่ยนบทบาทตัวเองไม่ได้ | trigger `profiles_guard` |
+| ลูกค้าปลอมราคาสินค้าหรือยอดรวมไม่ได้ | `place_order()` คิดยอดเองจากราคาจริง + trigger `order_items_fill` |
+| ต้นทุนในออเดอร์มาจากฐานข้อมูลเสมอ ไม่รับจากผู้ใช้ | trigger `order_items_fill` |
+| โค้ดส่วนลดหมดอายุหรือยอดไม่ถึงขั้นต่ำ ใช้ไม่ได้ | `promo_discount()` |
 | มีร้านได้แถวเดียว สร้างร้านที่สองไม่ได้ | unique index `shops_only_one` |
 | ฝั่งแอพสร้างร้านไม่ได้เลย | ไม่มี policy INSERT บน `shops` |
 | เจ้าของแอพตั้งตัวเองเป็นเจ้าของร้านไม่ได้ | `set_shop_owner()` |

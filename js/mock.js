@@ -46,6 +46,30 @@ export function mockQuery(method, path, body) {
   const table = path.slice(1).split('?')[0];
   if (table === 'rpc/platform_stats') return { shops: 1, customers: 3, orders_total: 0,
     orders_this_month: 0, gmv: 0, per_shop: [{ id: SHOP.id, name: SHOP.name, delivered: 0, revenue: 0 }] };
+  if (table === 'rpc/place_order') {
+    const sub = (body.p_items || []).reduce((n, it) => {
+      const pr = PRODUCTS.find(p => p.id === it.product_id); return n + (pr ? pr.price * it.qty : 0); }, 0);
+    const disc = (body.p_promo || '').toUpperCase() === 'IMSUK50' && sub >= 500 ? 50 : 0;
+    const o = { id:'oNew', code:'IMS9001', shop_id:SHOP.id, customer_id:'mock-user', status:'pending',
+      requested_date:body.p_requested_date, confirmed_date:null, subtotal:sub, discount:disc,
+      delivery_fee:0, total:sub-disc, note:body.p_note||'', placed_at:new Date().toISOString(),
+      profiles:{ full_name:'คุณพลอย (ตัวอย่าง)', phone:'086-111-2222', address:'88/9 กทม.' },
+      order_items:(body.p_items||[]).map(it => { const pr = PRODUCTS.find(p=>p.id===it.product_id);
+        return { name:pr.name, icon:pr.icon, qty:it.qty, unit_price:pr.price, unit_cost:0, line_total:pr.price*it.qty }; }),
+      reviews:[] };
+    ORDERS.unshift(o);
+    return { id:o.id, code:o.code, total:o.total, discount:o.discount, requested_date:o.requested_date };
+  }
+  if (method === 'PATCH' && table === 'orders') {
+    const id = (path.match(/id=eq\.([^&]+)/) || [])[1];
+    const o = ORDERS.find(x => x.id === id); if (o) Object.assign(o, body);
+    return o ? [o] : [];
+  }
+  if (method === 'POST' && table === 'reviews') {
+    const o = ORDERS.find(x => x.id === body.order_id);
+    if (o) o.reviews = [{ rating: body.rating, comment: body.comment }];
+    return [body];
+  }
   if (table === 'rpc/platform_members') return [
     { id:'u1', full_name:'สมหญิง ใจดี', email:'somying@example.com', phone:'081-111-2222', address:'1 ถ.ทดสอบ กทม.',
       photo_url:null, role:'shop', has_profile:true, provider:'credential', orders:0, created_at:'2026-12-22T05:15:56Z' },

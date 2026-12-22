@@ -16,6 +16,9 @@ const S = {
   reg: {},
   draft: {},
   viewAs: 'super',
+  cart: [],
+  products: [],
+  orders: [],
   err: '',
 };
 const $ = id => document.getElementById(id);
@@ -24,6 +27,7 @@ const el = { top: null, screen: null, nav: null };
 /* ===================== boot ===================== */
 async function boot() {
   el.top = $('topSlot'); el.screen = $('screen'); el.nav = $('navSlot');
+  S.cart = loadCart();
   wireDelegates();
   showSplash();
   try {
@@ -263,14 +267,39 @@ async function doCompleteProfile(btn) {
   finally { busy(btn, false); }
 }
 
+/* ===================== ตะกร้า (เก็บในเครื่องผู้ใช้) ===================== */
+const CART_KEY = 'imsuk_cart_v1';
+function loadCart() { try { return JSON.parse(localStorage.getItem(CART_KEY)) || []; } catch { return []; } }
+function saveCart(c) { S.cart = c; try { localStorage.setItem(CART_KEY, JSON.stringify(c)); } catch { /* โหมดส่วนตัว */ } }
+const cartCount = () => (S.cart || []).reduce((n, i) => n + i.qty, 0);
+const cartSubtotal = () => (S.cart || []).reduce((n, i) => n + i.price * i.qty, 0);
+
+function addToCart(product, qty) {
+  const c = [...(S.cart || [])];
+  const ex = c.find(i => i.product_id === product.id);
+  if (ex) ex.qty += qty;
+  else c.push({ product_id: product.id, name: product.name, icon: product.icon,
+                unit: product.unit, price: Number(product.price), qty });
+  saveCart(c);
+  toast(`เพิ่ม ${product.name.slice(0, 22)}… ลงตะกร้าแล้ว`);
+}
+function setCartQty(pid, delta) {
+  const c = (S.cart || []).map(i => i.product_id === pid ? { ...i, qty: i.qty + delta } : i)
+                          .filter(i => i.qty > 0);
+  saveCart(c);
+  if (!c.length) S.promo = '';
+  renderCustomer();
+}
+
 /* ===================== ลูกค้า ===================== */
-const CUST_TABS = [
+const custTabs = () => [
   { k: 'home',   i: '🏠', t: 'หน้าแรก' },
   { k: 'orders', i: '🧾', t: 'ออเดอร์' },
-  { k: 'cart',   i: '🛒', t: 'ตะกร้า' },
+  { k: 'cart',   i: '🛒', t: 'ตะกร้า', b: cartCount() || 0 },
   { k: 'chat',   i: '💬', t: 'แชท' },
   { k: 'more',   i: '⋯',  t: 'เพิ่มเติม' },
 ];
+const CUST_TABS = custTabs();
 
 function shell(title, sub, opts, body, tabs) {
   el.screen.className = '';
@@ -282,16 +311,19 @@ function shell(title, sub, opts, body, tabs) {
 
 async function renderCustomer() {
   const firstName = (S.profile.full_name || '').replace(/^คุณ/, '');
-  if (S.tab === 'more')  return renderMore(CUST_TABS);
-  if (S.tab !== 'home')  return shell(CUST_TABS.find(t => t.k === S.tab).t, '', {},
-      emptyState('🚧', 'หน้านี้กำลังต่อเข้ากับฐานข้อมูล จะเปิดใช้ในรอบถัดไป'), CUST_TABS);
+  if (S.tab === 'more')   return renderMore(custTabs());
+  if (S.tab === 'cart')   return renderCart();
+  if (S.tab === 'orders') return renderMyOrders();
+  if (S.tab !== 'home')   return shell(custTabs().find(t => t.k === S.tab).t, '', {},
+      emptyState('🚧', 'หน้านี้กำลังต่อเข้ากับฐานข้อมูล จะเปิดใช้ในรอบถัดไป'), custTabs());
 
-  shell(CONFIG.APP_NAME, `สวัสดีค่ะ คุณ${firstName}`, { logo: LOGO }, skeletons(3), CUST_TABS);
+  shell(CONFIG.APP_NAME, `สวัสดีค่ะ คุณ${firstName}`, { logo: LOGO }, skeletons(3), custTabs());
   try {
     const [banners, products] = await Promise.all([
       api.select('banners', { is_active: 'eq.true', select: '*', order: 'sort_order' }),
       api.select('products', { is_active: 'eq.true', select: '*,shops(name,slug)', order: 'sort_order' }),
     ]);
+    S.products = products;
     const cats = [...new Set(products.map(p => p.category))];
     el.screen.innerHTML = `
       ${banners.length ? `<div class="bannerWrap">${banners.map(b => `
@@ -307,7 +339,7 @@ async function renderCustomer() {
 }
 
 const pCard = p => `
-  <div class="pcard">
+  <div class="pcard" data-prod="${p.id}">
     <div class="img" style="background:var(--pink-s)">${p.icon}</div>
     <div class="bd">
       <div class="nm">${esc(p.name)}</div>
@@ -317,6 +349,136 @@ const pCard = p => `
       <div class="add">+ ใส่ตะกร้า</div>
     </div>
   </div>`;
+
+function openProductSheet(prod) {
+  S.draft = { qty: 1 };
+  openSheet(prod.name, `
+    <div style="height:120px;border-radius:14px;background:var(--pink-s);display:flex;
+      align-items:center;justify-content:center;font-size:56px">${prod.icon}</div>
+    <p class="muted" style="margin:12px 0 0">${esc(prod.description || '')}</p>
+    <div class="between" style="margin-top:12px">
+      <div><div class="muted">ราคา</div>
+        <div style="font-size:22px;font-weight:700;color:#C4698B">${THB(prod.price)}
+          <span class="muted" style="font-size:13px;font-weight:400">/ ${esc(prod.unit)}</span></div></div>
+      <span class="chip ${prod.stock > 10 ? 'g' : 'y'}">คงเหลือ ${prod.stock} ${esc(prod.unit)}</span>
+    </div>
+    <div class="between" style="margin-top:14px">
+      <span class="muted">จำนวน</span>
+      <div class="qty"><button data-qty="-1">−</button><span id="qtyVal">1</span><button data-qty="1">+</button></div>
+    </div>
+    <div class="row" style="margin-top:14px">
+      <button class="btn ghost" data-act="closeSheet">ยกเลิก</button>
+      <button class="btn" data-act="addCart" data-prod="${prod.id}">ใส่ตะกร้า</button>
+    </div>`);
+}
+
+async function renderCart() {
+  const sub = cartSubtotal();
+  if (!(S.cart || []).length) {
+    return shell('ตะกร้าสินค้า', '', {},
+      emptyState('🛒', 'ตะกร้ายังว่างอยู่ เลือกสินค้าที่ชอบจากหน้าแรกได้เลยค่ะ') +
+      `<button class="btn ghost" data-tab="home">เลือกสินค้า</button>`, custTabs());
+  }
+  const minDate = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+  shell('ตะกร้าสินค้า', `${cartCount()} ชิ้น`, {}, `
+    ${S.cart.map(i => `
+      <div class="card">
+        <div class="plist">
+          <div class="img" style="background:var(--pink-s)">${i.icon}</div>
+          <div class="grow"><div style="font-size:13.5px;font-weight:600;line-height:1.4">${esc(i.name)}</div>
+            <div class="muted">${THB(i.price)} / ${esc(i.unit)}</div></div>
+        </div>
+        <div class="between" style="margin-top:9px">
+          <div class="qty"><button data-cart="${i.product_id}" data-d="-1">−</button>
+            <span>${i.qty}</span>
+            <button data-cart="${i.product_id}" data-d="1">+</button></div>
+          <b style="font-size:15px">${THB(i.price * i.qty)}</b>
+        </div>
+      </div>`).join('')}
+    <div class="ttl">วันที่ต้องการรับสินค้า</div>
+    <div class="card">
+      <input type="date" id="wantDate" min="${minDate}" value="${esc(S.wantDate || minDate)}">
+      <p class="muted" style="margin:8px 0 0">ร้านจะตอบกลับว่าส่งได้ตามวันที่ขอหรือไม่ ถ้าไม่ได้จะเสนอวันใหม่ให้เลือก</p>
+    </div>
+    <div class="ttl">ส่วนลด</div>
+    <div class="card">
+      <div class="row"><input id="promoCode" placeholder="ใส่โค้ดส่วนลด เช่น IMSUK50"
+        value="${esc(S.promo || '')}" style="text-transform:uppercase">
+        <button class="btn sm ghost nowrap" data-act="clearPromo">ล้าง</button></div>
+      <div class="muted" style="margin-top:7px">ระบบจะตรวจโค้ดและคำนวณส่วนลดตอนกดสั่งซื้อ</div>
+    </div>
+    <div class="field"><label class="fl">ข้อความถึงร้าน (ถ้ามี)</label>
+      <textarea id="ordNote" placeholder="เช่น ขอไม่หวานมาก / ห่อของขวัญ / ส่งช่วงบ่าย">${esc(S.ordNote || '')}</textarea></div>
+    <div class="card"><div class="between"><span class="muted">ยอดรวมสินค้า</span><b>${THB(sub)}</b></div>
+      <div class="muted" style="margin-top:6px">ยังไม่รวมส่วนลด ระบบจะคิดให้ตอนยืนยัน</div></div>
+    <button class="btn" data-act="placeOrder">ยืนยันสั่งซื้อ</button>
+    <button class="btn ghost" style="margin-top:8px" data-act="clearCart">ล้างตะกร้า</button>
+  `, custTabs());
+}
+
+async function doPlaceOrder(btn) {
+  const date = document.getElementById('wantDate')?.value;
+  const promo = (document.getElementById('promoCode')?.value || '').trim().toUpperCase();
+  const note = document.getElementById('ordNote')?.value || '';
+  S.promo = promo; S.ordNote = note; S.wantDate = date;
+  if (!date) return toast('กรุณาเลือกวันที่ต้องการรับสินค้า');
+  busy(btn, true, 'กำลังส่งออเดอร์…');
+  try {
+    const r = await api.rpc('place_order', {
+      p_requested_date: date, p_note: note, p_promo: promo || null,
+      p_items: S.cart.map(i => ({ product_id: i.product_id, qty: i.qty })),
+    });
+    saveCart([]); S.promo = ''; S.ordNote = ''; S.tab = 'orders';
+    render();
+    openSheet('สั่งซื้อสำเร็จ 🎉', `
+      <div class="card" style="text-align:center"><div style="font-size:44px">🥮</div>
+        <b style="font-size:17px">${esc(r.code)}</b>
+        <p class="muted" style="margin:6px 0 0">ออเดอร์ถูกส่งถึงร้านแล้ว เรียงคิวตามเวลาที่กดสั่ง<br>
+          ยอดสุทธิ <b>${THB(r.total)}</b>${Number(r.discount) ? ` (ลด ${THB(r.discount)})` : ''}<br>
+          วันที่คุณขอรับ <b>${fmtD(r.requested_date)}</b></p></div>
+      <p class="muted" style="text-align:center">รอร้านกดรับและยืนยันวันจัดส่ง</p>
+      <button class="btn" data-act="closeSheet">รับทราบ</button>`);
+  } catch (e) { toast(e.message); }
+  finally { busy(btn, false); }
+}
+
+async function renderMyOrders() {
+  shell('ออเดอร์ของฉัน', '', {}, skeletons(3), custTabs());
+  try {
+    const rows = await api.select('orders', {
+      customer_id: `eq.${S.profile.id}`,
+      select: '*,order_items(name,icon,qty,unit_price,line_total),reviews(rating,comment)',
+      order: 'placed_at.desc',
+    });
+    const live = rows.filter(o => ['pending', 'accepted'].includes(o.status));
+    const done = rows.filter(o => !['pending', 'accepted'].includes(o.status));
+    const card = o => {
+      const st = ORDER_ST[o.status] || { t: o.status, c: 'grey' };
+      const waiting = o.status === 'accepted' && o.date_mode === 'proposed';
+      const rated = (o.reviews || []).length;
+      return `<div class="ordcard">
+        <div class="hd"><div class="grow"><div class="code">${esc(o.code)}</div>
+          <div class="muted">${fmtDT(o.placed_at)}</div></div>
+          <span class="chip ${st.c}">${esc(st.t)}</span></div>
+        <div class="olines">${(o.order_items || []).map(i => `${i.icon} ${esc(i.name)} ×${i.qty}`).join('<br>')}</div>
+        ${waiting ? `<div class="notice" style="margin:9px 0 0">⚠️ ร้านส่งวันที่คุณขอไม่ได้ และเสนอวันใหม่เป็น
+            <b>${fmtD(o.confirmed_date)}</b>
+            <button class="btn green sm" style="width:100%;margin-top:9px" data-act="acceptDate" data-id="${o.id}">ยอมรับวันที่ร้านเสนอ</button></div>` : ''}
+        <div class="between" style="margin-top:9px">
+          <span class="muted">${o.confirmed_date ? `ส่ง ${fmtD(o.confirmed_date)}` : `ขอรับ ${fmtD(o.requested_date)}`}</span>
+          <b>${THB(o.total)}</b></div>
+        ${o.status === 'pending' ? `<button class="btn ghost sm" style="width:100%;margin-top:9px" data-act="cancelOrder" data-id="${o.id}">ยกเลิกออเดอร์</button>` : ''}
+        ${o.status === 'delivered' && !rated ? `<button class="btn purple sm" style="width:100%;margin-top:9px" data-act="rate" data-id="${o.id}" data-shop="${o.shop_id}">⭐ ให้คะแนนร้าน</button>` : ''}
+        ${rated ? `<div class="muted" style="margin-top:8px">คุณให้ ${'★'.repeat(o.reviews[0].rating)} ${o.reviews[0].comment ? `· “${esc(o.reviews[0].comment)}”` : ''}</div>` : ''}
+        ${o.status === 'rejected' && o.reject_reason ? `<div class="muted" style="margin-top:7px">เหตุผล: ${esc(o.reject_reason)}</div>` : ''}
+      </div>`;
+    };
+    el.screen.innerHTML = rows.length
+      ? (live.length ? `<div class="ttl">กำลังดำเนินการ (${live.length})</div>` + live.map(card).join('') : '')
+        + (done.length ? `<div class="ttl">ประวัติคำสั่งซื้อ</div>` + done.map(card).join('') : '')
+      : emptyState('🧾', 'ยังไม่มีคำสั่งซื้อ ลองเลือกสินค้าจากหน้าแรกดูนะคะ');
+  } catch (e) { el.screen.innerHTML = errorState(e.message); }
+}
 
 /* ===================== ร้านค้า ===================== */
 const SHOP_TABS = [
@@ -425,7 +587,8 @@ function orderCard(o, queue) {
   const st = ORDER_ST[o.status] || { t: o.status, c: 'grey' };
   const cust = o.profiles || {};
   const items = o.order_items || [];
-  return `<div class="ordcard">
+  const actionable = !shopView() && ['pending', 'accepted'].includes(o.status);
+  return `<div class="ordcard"${actionable ? ` data-order="${o.id}" style="cursor:pointer"` : ''}>
     <div class="hd">
       <div class="row grow">${queue ? `<span class="chip y">คิว ${queue}</span>` : ''}
         <div class="grow"><div class="code">${esc(o.code)}</div>
@@ -442,7 +605,142 @@ function orderCard(o, queue) {
       <b>${THB(o.total)}</b>
     </div>
     ${o.note ? `<div class="muted" style="margin-top:7px">“${esc(o.note)}”</div>` : ''}
+    ${actionable ? `<div class="muted" style="margin-top:9px;text-align:center;color:#C4698B;font-weight:600">
+      แตะเพื่อ${o.status === 'pending' ? 'รับออเดอร์' : 'บันทึกการจัดส่ง'}</div>` : ''}
   </div>`;
+}
+
+/* ---------- ร้านจัดการออเดอร์ ---------- */
+function openOrderActions(id) {
+  const o = (S.orders || []).find(x => x.id === id);
+  if (!o) return;
+  const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+  if (o.status === 'pending') {
+    openSheet(`รับออเดอร์ ${o.code}`, `
+      <div class="card"><div class="between"><span class="muted">วันที่ลูกค้าขอ</span>
+        <b>${fmtD(o.requested_date)}</b></div>
+        <div class="between" style="margin-top:6px"><span class="muted">ยอดสุทธิ</span><b>${THB(o.total)}</b></div></div>
+      <button class="btn green" data-act="acceptAsked" data-id="${o.id}">✅ ส่งได้ตามวันที่ลูกค้าขอ</button>
+      <div class="orline">หรือเสนอวันใหม่</div>
+      <div class="field"><label class="fl">วันจัดส่งที่ร้านทำได้</label>
+        <input type="date" id="newDate" min="${tomorrow}" value="${esc(o.requested_date)}"></div>
+      <div class="field"><label class="fl">เหตุผลถึงลูกค้า</label>
+        <textarea id="newNote" placeholder="เช่น วันนั้นคิวเต็ม ขอเลื่อนเป็นวันถัดไปนะคะ"></textarea></div>
+      <button class="btn blue" data-act="proposeDate" data-id="${o.id}">ส่งวันใหม่ให้ลูกค้า</button>
+      <div class="sep"></div>
+      <div class="row">
+        <button class="btn ghost" data-act="closeSheet">ปิด</button>
+        <button class="btn" style="background:#F2D7DF;color:#B9607F;box-shadow:none"
+          data-act="rejectOrder" data-id="${o.id}">ปฏิเสธออเดอร์</button>
+      </div>`);
+    return;
+  }
+  openSheet(`ออเดอร์ ${o.code}`, `
+    <div class="card"><div class="between"><span class="muted">วันจัดส่งที่ยืนยัน</span>
+      <b style="color:#2E8C62">${fmtD(o.confirmed_date)}</b></div>
+      <div class="between" style="margin-top:6px"><span class="muted">ลูกค้า</span>
+        <b>${esc((o.profiles || {}).full_name || '')}</b></div></div>
+    <button class="btn blue" data-act="markDelivered" data-id="${o.id}">🚚 บันทึกว่าจัดส่งแล้ว</button>
+    <button class="btn ghost" style="margin-top:8px" data-act="closeSheet">ปิด</button>`);
+}
+
+async function updateOrder(id, patch, okMsg) {
+  try {
+    await api.update('orders', { id: `eq.${id}` }, patch);
+    closeSheet(); toast(okMsg);
+    await renderShopOrders();
+  } catch (e) { toast(e.message); }
+}
+
+const nowIso = () => new Date().toISOString();
+
+function acceptAsked(id) {
+  const o = (S.orders || []).find(x => x.id === id);
+  confirmSheet({ title: 'ยืนยันรับออเดอร์',
+    message: `รับออเดอร์ ${o.code} และจัดส่งวันที่ ${fmtD(o.requested_date)} ตามที่ลูกค้าขอ`,
+    confirmText: 'รับออเดอร์', cancelText: 'ยกเลิก', tone: 'green',
+    onConfirm: () => updateOrder(id, { status: 'accepted', confirmed_date: o.requested_date,
+      date_mode: 'as_requested', accepted_at: nowIso() }, 'รับออเดอร์แล้ว') });
+}
+
+function proposeDate(id) {
+  const d = document.getElementById('newDate')?.value;
+  const note = (document.getElementById('newNote')?.value || '').trim();
+  if (!d) return toast('กรุณาเลือกวันจัดส่ง');
+  const o = (S.orders || []).find(x => x.id === id);
+  confirmSheet({ title: 'เสนอวันใหม่',
+    message: `แจ้งลูกค้าว่าส่งวันที่ ${fmtD(o.requested_date)} ไม่ได้ และเสนอเป็น ${fmtD(d)} แทน`,
+    confirmText: 'ส่งให้ลูกค้า', cancelText: 'ยกเลิก', tone: 'blue',
+    onConfirm: () => updateOrder(id, { status: 'accepted', confirmed_date: d, date_mode: 'proposed',
+      accepted_at: nowIso(), reject_reason: note }, 'ส่งวันใหม่ให้ลูกค้าแล้ว') });
+}
+
+function rejectOrder(id) {
+  const o = (S.orders || []).find(x => x.id === id);
+  confirmSheet({ title: 'ปฏิเสธออเดอร์',
+    message: `ปฏิเสธออเดอร์ ${o.code} ของ ${(o.profiles || {}).full_name || 'ลูกค้า'} — ย้อนกลับไม่ได้`,
+    confirmText: 'ยืนยันปฏิเสธ', cancelText: 'ยกเลิก',
+    onConfirm: () => updateOrder(id, { status: 'rejected' }, 'ปฏิเสธออเดอร์แล้ว') });
+}
+
+function markDelivered(id) {
+  const o = (S.orders || []).find(x => x.id === id);
+  confirmSheet({ title: 'บันทึกการจัดส่ง',
+    message: `ยืนยันว่าส่งออเดอร์ ${o.code} เรียบร้อยแล้ว ระบบจะตัดสต็อกสินค้าตามจำนวนที่สั่ง`,
+    confirmText: 'จัดส่งแล้ว', cancelText: 'ยกเลิก', tone: 'blue',
+    onConfirm: () => updateOrder(id, { status: 'delivered', delivered_at: nowIso() }, 'บันทึกการจัดส่งแล้ว') });
+}
+
+/* ---------- ลูกค้าตอบกลับ ---------- */
+function acceptProposedDate(id) {
+  confirmSheet({ title: 'ยอมรับวันจัดส่ง', message: 'ยืนยันรับสินค้าตามวันที่ร้านเสนอ',
+    confirmText: 'ยอมรับ', cancelText: 'ยกเลิก', tone: 'green',
+    onConfirm: async () => {
+      try { await api.update('orders', { id: `eq.${id}` }, { date_mode: 'confirmed' });
+        toast('ยืนยันวันจัดส่งแล้ว'); renderMyOrders();
+      } catch (e) { toast(e.message); }
+    } });
+}
+
+function cancelOrder(id) {
+  confirmSheet({ title: 'ยกเลิกออเดอร์',
+    message: 'ยกเลิกได้เฉพาะตอนที่ร้านยังไม่รับออเดอร์ ยกเลิกแล้วกลับคืนไม่ได้',
+    confirmText: 'ยกเลิกออเดอร์', cancelText: 'ไม่ยกเลิก',
+    onConfirm: async () => {
+      try { await api.update('orders', { id: `eq.${id}` }, { status: 'cancelled' });
+        toast('ยกเลิกออเดอร์แล้ว'); renderMyOrders();
+      } catch (e) { toast(e.message); }
+    } });
+}
+
+function openRate(id, shopId) {
+  S.draft = { rating: 5, orderId: id, shopId };
+  openSheet('ให้คะแนนร้าน', `
+    <div id="starBox" style="text-align:center;font-size:34px;letter-spacing:6px;margin-bottom:10px">
+      ${[1,2,3,4,5].map(n => `<span data-star="${n}" style="cursor:pointer">⭐</span>`).join('')}</div>
+    <div class="field"><label class="fl">เขียนรีวิวถึงร้าน</label>
+      <textarea id="fbText" placeholder="อยากบอกอะไรกับร้านคะ"></textarea></div>
+    <div class="row">
+      <button class="btn ghost" data-act="closeSheet">ยกเลิก</button>
+      <button class="btn purple" data-act="sendRate">ส่งรีวิว</button>
+    </div>`);
+}
+
+function paintStars() {
+  const box = document.getElementById('starBox');
+  if (box) [...box.querySelectorAll('[data-star]')].forEach(el2 =>
+    el2.textContent = Number(el2.dataset.star) <= S.draft.rating ? '⭐' : '☆');
+}
+
+async function sendRate(btn) {
+  busy(btn, true, 'กำลังส่ง…');
+  try {
+    await api.insert('reviews', { order_id: S.draft.orderId, shop_id: S.draft.shopId,
+      customer_id: S.profile.id, rating: S.draft.rating,
+      comment: (document.getElementById('fbText')?.value || '').trim() });
+    closeSheet(); toast('ขอบคุณสำหรับรีวิวค่ะ 💗'); renderMyOrders();
+  } catch (e) { toast(e.message); }
+  finally { busy(btn, false); }
 }
 
 async function renderShopSummary() {
@@ -846,6 +1144,24 @@ function wireDelegates() {
     const tabBtn = ev.target.closest('[data-tab]');
     if (tabBtn) { S.tab = tabBtn.dataset.tab; return render(); }
 
+    const prodEl = ev.target.closest('[data-prod]');
+    if (prodEl && !prodEl.dataset.act) {
+      const prod = (S.products || []).find(x => x.id === prodEl.dataset.prod);
+      if (prod) return openProductSheet(prod);
+    }
+    const qBtn = ev.target.closest('[data-qty]');
+    if (qBtn) {
+      S.draft.qty = Math.max(1, (S.draft.qty || 1) + Number(qBtn.dataset.qty));
+      const v = document.getElementById('qtyVal'); if (v) v.textContent = S.draft.qty;
+      return;
+    }
+    const cBtn = ev.target.closest('[data-cart]');
+    if (cBtn) return setCartQty(cBtn.dataset.cart, Number(cBtn.dataset.d));
+    const star = ev.target.closest('[data-star]');
+    if (star) { S.draft.rating = Number(star.dataset.star); return paintStars(); }
+    const ordEl = ev.target.closest('[data-order]');
+    if (ordEl) return openOrderActions(ordEl.dataset.order);
+
     const of_ = ev.target.closest('[data-ordfilter]');
     if (of_) { S.ordFilter = of_.dataset.ordfilter; return paintShopOrders(); }
 
@@ -871,6 +1187,24 @@ function wireDelegates() {
     if (!b) return;
     const act = b.dataset.act;
     if (act === 'togglePw')   return togglePassword(b);
+    if (act === 'addCart') {
+      const prod = (S.products || []).find(x => x.id === b.dataset.prod);
+      if (prod) { addToCart(prod, S.draft.qty || 1); closeSheet(); render(); }
+      return;
+    }
+    if (act === 'placeOrder')    return doPlaceOrder(b);
+    if (act === 'clearPromo')    { S.promo = ''; return renderCart(); }
+    if (act === 'clearCart')     return confirmSheet({ title: 'ล้างตะกร้า',
+      message: 'นำสินค้าทั้งหมดออกจากตะกร้า', confirmText: 'ล้างตะกร้า', cancelText: 'ยกเลิก',
+      onConfirm: () => { saveCart([]); S.promo = ''; render(); toast('ล้างตะกร้าแล้ว'); } });
+    if (act === 'acceptAsked')   return acceptAsked(b.dataset.id);
+    if (act === 'proposeDate')   return proposeDate(b.dataset.id);
+    if (act === 'rejectOrder')   return rejectOrder(b.dataset.id);
+    if (act === 'markDelivered') return markDelivered(b.dataset.id);
+    if (act === 'acceptDate')    return acceptProposedDate(b.dataset.id);
+    if (act === 'cancelOrder')   return cancelOrder(b.dataset.id);
+    if (act === 'rate')          return openRate(b.dataset.id, b.dataset.shop);
+    if (act === 'sendRate')      return sendRate(b);
     if (act === 'enterShopView') return setViewAs('shop');
     if (act === 'exitShopView')  return setViewAs('super');
     if (act === 'editShop')    return openShopEditor();
