@@ -23,6 +23,25 @@ const BANNERS = [
 const PROFILE = { id: 'mock-user', role: 'customer', full_name: 'คุณพลอย (ตัวอย่าง)',
   email: 'ploy@mail.com', phone: '086-111-2222', address: '88/9 เขตบางนา กทม. 10260', photo_url: null };
 
+const ORDERS = [
+  { id:'o1', code:'IMS1001', shop_id:SHOP.id, customer_id:'c1', status:'pending',
+    requested_date:'2026-12-24', confirmed_date:null, subtotal:530, discount:0, delivery_fee:0, total:530,
+    note:'ขอไม่หวานมากนะคะ', placed_at:'2026-12-22T09:12:00Z', delivered_at:null,
+    profiles:{ full_name:'สมหญิง ใจดี', phone:'081-111-2222', address:'88/9 เขตบางนา กทม.' },
+    order_items:[{name:'ขนมเปี๊ยะไส้ถั่วไข่เค็ม (กล่อง 6 ชิ้น)',icon:'🥮',qty:2,unit_price:180,unit_cost:95,line_total:360},
+                 {name:'ขนมเปี๊ยะไส้เผือก (กล่อง 6 ชิ้น)',icon:'🍠',qty:1,unit_price:170,unit_cost:88,line_total:170}] },
+  { id:'o2', code:'IMS1002', shop_id:SHOP.id, customer_id:'c2', status:'accepted',
+    requested_date:'2026-12-25', confirmed_date:'2026-12-26', subtotal:390, discount:0, delivery_fee:0, total:390,
+    note:'', placed_at:'2026-12-22T10:30:00Z', delivered_at:null,
+    profiles:{ full_name:'ปิติ ชูใจ', phone:'087-333-4444', address:'12 ถ.พระราม 2 กทม.' },
+    order_items:[{name:'ชุดของขวัญ 12 ชิ้น คละไส้',icon:'🎁',qty:1,unit_price:390,unit_cost:210,line_total:390}] },
+  { id:'o3', code:'IMS1000', shop_id:SHOP.id, customer_id:'c1', status:'delivered',
+    requested_date:'2026-12-20', confirmed_date:'2026-12-20', subtotal:360, discount:0, delivery_fee:0, total:360,
+    note:'', placed_at:'2026-12-19T08:00:00Z', delivered_at:'2026-12-20T11:00:00Z',
+    profiles:{ full_name:'สมหญิง ใจดี', phone:'081-111-2222', address:'88/9 เขตบางนา กทม.' },
+    order_items:[{name:'ขนมเปี๊ยะไส้ถั่วไข่เค็ม (กล่อง 6 ชิ้น)',icon:'🥮',qty:2,unit_price:180,unit_cost:95,line_total:360}] },
+];
+
 export function mockQuery(method, path, body) {
   const table = path.slice(1).split('?')[0];
   if (table === 'rpc/platform_stats') return { shops: 1, customers: 3, orders_total: 0,
@@ -44,6 +63,9 @@ export function mockQuery(method, path, body) {
   if (method === 'PATCH' && table === 'shops')    { Object.assign(SHOP, body);    return [SHOP]; }
   if (method === 'PATCH' && table === 'profiles') { Object.assign(PROFILE, body); return [PROFILE]; }
   if (method !== 'GET') return [];
+  if (table === 'orders') {
+    return path.includes('status=eq.delivered') ? ORDERS.filter(o => o.status === 'delivered') : ORDERS;
+  }
   if (table === 'products') return PRODUCTS;
   if (table === 'banners')  return BANNERS;
   if (table === 'shops')    return [SHOP];

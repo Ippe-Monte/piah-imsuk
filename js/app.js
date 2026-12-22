@@ -3,7 +3,7 @@ import { LOGO } from './logo.js';
 import * as auth from './auth.js';
 import { api } from './api.js';
 import { MOCK_USER } from './mock.js';
-import { esc, THB, fmtDT, toast, confirmSheet, busy, scenery, topBar, bottomNav,
+import { esc, THB, fmtD, fmtDT, toast, confirmSheet, busy, scenery, topBar, bottomNav,
          emptyState, errorState, skeletons, GOOGLE_G,
          passwordField, togglePassword, openSheet, closeSheet } from './ui.js';
 
@@ -15,6 +15,7 @@ const S = {
   authTab: 'login',
   reg: {},
   draft: {},
+  viewAs: 'super',
   err: '',
 };
 const $ = id => document.getElementById(id);
@@ -71,15 +72,29 @@ async function loadProfile() {
 }
 
 /* ===================== router ===================== */
+// เจ้าของแอพสลับไปดูมุมมองร้านค้าได้ (อ่านอย่างเดียว — RLS ไม่ให้เขียน)
+const isSuper   = () => S.profile?.role === 'super';
+const shopView  = () => isSuper() && S.viewAs === 'shop';
+
 function render() {
   if (!S.user) return renderAuth();
   if (!S.profile) return renderCompleteProfile();
   el.screen.className = '';
   const r = S.profile.role;
   if (r === 'customer') return renderCustomer();
-  if (r === 'shop') return renderShop();
+  if (r === 'shop' || shopView()) return renderShop();
   return renderSuper();
 }
+
+function setViewAs(v) {
+  S.viewAs = v; S.tab = 'home'; render();
+  toast(v === 'shop' ? 'กำลังดูในมุมมองร้านค้า' : 'กลับสู่มุมมองเจ้าของแอพ');
+}
+
+const superBar = () => shopView()
+  ? `<div class="notice" style="display:flex;align-items:center;gap:10px">
+       <span class="grow">👁️ คุณกำลังดูในมุมมอง <b>ร้านค้า</b> — ดูได้อย่างเดียว แก้ไขไม่ได้</span>
+       <button class="btn sm ghost nowrap" data-act="exitShopView">กลับ</button></div>` : '';
 
 /* ===================== auth ===================== */
 function authShell(cardHtml) {
@@ -322,7 +337,7 @@ async function renderShop() {
     shell('สินค้าและราคา', S.shop.name, {}, skeletons(3), SHOP_TABS);
     try {
       const ps = await api.select('products', { shop_id: `eq.${S.shop.id}`, select: '*', order: 'sort_order' });
-      el.screen.innerHTML = ps.length ? ps.map(p => `
+      el.screen.innerHTML = superBar() + (ps.length ? ps.map(p => `
         <div class="card"><div class="plist">
           <div class="img" style="background:var(--pink-s)">${p.icon}</div>
           <div class="grow"><div style="font-weight:600;font-size:13.5px;line-height:1.4">${esc(p.name)}</div>
@@ -332,13 +347,16 @@ async function renderShop() {
               <span>ขาย <b>${THB(p.price)}</b></span>
               <span class="muted">ทุน ${THB(p.cost)}</span>
               <span class="chip g">กำไร ${THB(p.price - p.cost)}</span>
-            </div></div></div>`).join('') : emptyState('📦', 'ยังไม่มีสินค้า');
+            </div></div></div>`).join('') : emptyState('📦', 'ยังไม่มีสินค้า'));
     } catch (e) { el.screen.innerHTML = errorState(e.message); }
     return;
   }
 
+  if (S.tab === 'orders') return renderShopOrders();
+  if (S.tab === 'sum')    return renderShopSummary();
+
   if (S.tab !== 'home') return shell(SHOP_TABS.find(t => t.k === S.tab).t, S.shop.name, {},
-    emptyState('🚧', 'หน้านี้กำลังต่อเข้ากับฐานข้อมูล จะเปิดใช้ในรอบถัดไป'), SHOP_TABS);
+    superBar() + emptyState('🚧', 'หน้านี้กำลังต่อเข้ากับฐานข้อมูล จะเปิดใช้ในรอบถัดไป'), SHOP_TABS);
 
   shell(S.shop.name, 'แดชบอร์ดร้านค้า', { logo: S.shop.logo_url || LOGO }, skeletons(2), SHOP_TABS);
   try {
@@ -350,7 +368,7 @@ async function renderShop() {
     const mKey      = new Date().toISOString().slice(0, 7);
     const mSales    = delivered.filter(o => (o.delivered_at || '').slice(0, 7) === mKey)
                                .reduce((s, o) => s + Number(o.total), 0);
-    el.screen.innerHTML = `
+    el.screen.innerHTML = superBar() + `
       <div class="hero" style="background:${esc(S.shop.cover)}">
         <div class="row"><div class="av" style="width:52px;height:52px;border-radius:14px;background:#fff">🏪</div>
         <div class="grow"><h3>${esc(S.shop.name)}</h3><p>ยอดขายเดือนนี้ ${THB(mSales)}</p></div></div></div>
@@ -363,6 +381,102 @@ async function renderShop() {
       </div>
       ${orders.length ? '' : emptyState('📭', 'ยังไม่มีออเดอร์เข้ามา')}`;
   } catch (e) { el.screen.innerHTML = errorState(e.message); }
+}
+
+const ORDER_ST = {
+  pending:   { t: 'รอร้านรับออเดอร์', c: 'y' },
+  accepted:  { t: 'รับแล้ว รอจัดส่ง', c: 'b' },
+  delivered: { t: 'จัดส่งแล้ว',       c: 'g' },
+  rejected:  { t: 'ร้านปฏิเสธ',       c: 'grey' },
+  cancelled: { t: 'ลูกค้ายกเลิก',     c: 'grey' },
+};
+
+async function renderShopOrders() {
+  shell('ออเดอร์', 'เรียงตามเวลาที่ลูกค้ากดสั่ง', {}, superBar() + skeletons(3), SHOP_TABS);
+  try {
+    const rows = await api.select('orders', {
+      shop_id: `eq.${S.shop.id}`,
+      select: '*,profiles(full_name,phone,address),order_items(name,icon,qty,unit_price,line_total)',
+      order: 'placed_at.asc',
+    });
+    S.orders = rows || [];
+    paintShopOrders();
+  } catch (e) { el.screen.innerHTML = superBar() + errorState(e.message); }
+}
+
+function paintShopOrders() {
+  const all = S.orders || [];
+  const f = S.ordFilter || 'pending';
+  const counts = Object.fromEntries(Object.keys(ORDER_ST).map(k => [k, all.filter(o => o.status === k).length]));
+  const list = all.filter(o => o.status === f);
+
+  el.screen.innerHTML = superBar() + `
+    <div class="scroll-x" style="margin-bottom:12px">
+      ${Object.entries(ORDER_ST).map(([k, v]) =>
+        `<button class="chip ${f === k ? '' : 'grey'}" data-ordfilter="${k}">${esc(v.t)} (${counts[k]})</button>`).join('')}
+    </div>
+    ${f === 'pending' && list.length ? `<div class="notice">คิวเรียงตาม<b>เวลาที่ลูกค้ากดสั่งสำเร็จ</b> จากเก่าไปใหม่</div>` : ''}
+    ${list.length ? list.map((o, i) => orderCard(o, f === 'pending' ? i + 1 : null)).join('')
+      : all.length ? emptyState('📭', 'ไม่มีออเดอร์ในสถานะนี้')
+      : emptyState('📭', 'ยังไม่มีออเดอร์เข้ามาเลย เพราะหน้าตะกร้าและการสั่งซื้อของลูกค้ายังไม่เปิดใช้งาน')}`;
+}
+
+function orderCard(o, queue) {
+  const st = ORDER_ST[o.status] || { t: o.status, c: 'grey' };
+  const cust = o.profiles || {};
+  const items = o.order_items || [];
+  return `<div class="ordcard">
+    <div class="hd">
+      <div class="row grow">${queue ? `<span class="chip y">คิว ${queue}</span>` : ''}
+        <div class="grow"><div class="code">${esc(o.code)}</div>
+          <div class="muted">${esc(cust.full_name || 'ลูกค้า')} · ${fmtDT(o.placed_at)}</div></div>
+      </div>
+      <span class="chip ${st.c}">${esc(st.t)}</span>
+    </div>
+    <div class="olines">${items.map(i => `${i.icon} ${esc(i.name)} ×${i.qty}`).join('<br>') || '—'}</div>
+    ${cust.phone ? `<div class="muted" style="margin-top:7px">📞 ${esc(cust.phone)}</div>` : ''}
+    ${cust.address ? `<div class="muted" style="line-height:1.6">📍 ${esc(cust.address)}</div>` : ''}
+    <div class="between" style="margin-top:9px">
+      <span class="muted">ขอรับ ${fmtD(o.requested_date)}${
+        o.confirmed_date && o.confirmed_date !== o.requested_date ? ` → ส่ง ${fmtD(o.confirmed_date)}` : ''}</span>
+      <b>${THB(o.total)}</b>
+    </div>
+    ${o.note ? `<div class="muted" style="margin-top:7px">“${esc(o.note)}”</div>` : ''}
+  </div>`;
+}
+
+async function renderShopSummary() {
+  shell('สรุปยอดรายสินค้า', S.shop.name, {}, superBar() + skeletons(2), SHOP_TABS);
+  try {
+    const rows = await api.select('orders', {
+      shop_id: `eq.${S.shop.id}`, status: 'eq.delivered',
+      select: 'total,delivered_at,order_items(name,icon,qty,unit_price,unit_cost,line_total)',
+    });
+    const map = {};
+    let tS = 0, tC = 0, tQ = 0;
+    (rows || []).forEach(o => (o.order_items || []).forEach(i => {
+      const r = map[i.name] ||= { name: i.name, icon: i.icon, qty: 0, sales: 0, cost: 0 };
+      r.qty += i.qty; r.sales += Number(i.line_total); r.cost += Number(i.unit_cost) * i.qty;
+      tQ += i.qty; tS += Number(i.line_total); tC += Number(i.unit_cost) * i.qty;
+    }));
+    const list = Object.values(map).sort((a, b) => b.sales - a.sales);
+    el.screen.innerHTML = superBar() + (list.length ? `
+      <div class="kpis">
+        <div class="kpi"><div class="lb">📦 จำนวนที่ขาย</div><div class="vl">${tQ} <small>ชิ้น</small></div></div>
+        <div class="kpi"><div class="lb">💰 ยอดขาย</div><div class="vl">${THB(tS)}</div></div>
+        <div class="kpi"><div class="lb">🏷️ ต้นทุน</div><div class="vl">${THB(tC)}</div></div>
+        <div class="kpi"><div class="lb">📈 กำไร</div><div class="vl">${THB(tS - tC)}</div></div>
+      </div>
+      <div class="card"><b>สรุปรายสินค้า</b><div class="tbwrap" style="margin-top:8px">
+        <table class="tb"><thead><tr><th>สินค้า</th><th>จำนวน</th><th>ยอดขาย</th><th>ต้นทุน</th><th>กำไร</th></tr></thead>
+        <tbody>${list.map(r => `<tr>
+          <td style="max-width:168px;overflow:hidden;text-overflow:ellipsis">${r.icon} ${esc(r.name)}</td>
+          <td>${r.qty}</td><td>${THB(r.sales)}</td><td>${THB(r.cost)}</td>
+          <td style="color:#2E8C62;font-weight:600">${THB(r.sales - r.cost)}</td></tr>`).join('')}
+        <tr style="font-weight:700"><td>รวม</td><td>${tQ}</td><td>${THB(tS)}</td><td>${THB(tC)}</td>
+          <td style="color:#2E8C62">${THB(tS - tC)}</td></tr></tbody></table></div></div>`
+      : emptyState('📊', 'ยังไม่มียอดขาย เพราะยังไม่มีออเดอร์ที่จัดส่งสำเร็จ'));
+  } catch (e) { el.screen.innerHTML = superBar() + errorState(e.message); }
 }
 
 /* ===================== เจ้าของแอพ ===================== */
@@ -709,7 +823,12 @@ async function renderMore(tabs) {
   const slot = document.getElementById('extraSlot');
   if (!slot) return;
   const shopIncomplete = !S.shop.logo_url || !S.shop.phone || !S.shop.address;
-  slot.innerHTML = `<div class="card">
+  slot.innerHTML = `${p.role === 'super' ? `<div class="card" style="border-left:4px solid var(--blue)">
+      <b>👁️ ดูในมุมมองร้านค้า</b>
+      <div class="muted" style="margin-top:4px;line-height:1.6">เห็นออเดอร์ ยอดขาย และสินค้าแบบเดียวกับเจ้าของร้าน (อ่านอย่างเดียว)</div>
+      <button class="btn blue sm" style="width:100%;margin-top:10px" data-act="enterShopView">เปิดมุมมองร้านค้า</button>
+    </div>` : ''}
+    <div class="card">
     <div class="between"><b>🏪 ${p.role === 'super' ? 'หน้าร้านในแอพ' : 'หน้าร้านของคุณ'}</b>
       <button class="btn sm ghost" data-act="editShop">ปรับแต่ง</button></div>
     ${shopIncomplete ? `<div class="notice" style="margin:9px 0 0">ข้อมูลร้านยังไม่ครบ — ยังขาด${
@@ -726,6 +845,9 @@ function wireDelegates() {
   document.body.addEventListener('click', async ev => {
     const tabBtn = ev.target.closest('[data-tab]');
     if (tabBtn) { S.tab = tabBtn.dataset.tab; return render(); }
+
+    const of_ = ev.target.closest('[data-ordfilter]');
+    if (of_) { S.ordFilter = of_.dataset.ordfilter; return paintShopOrders(); }
 
     const mf = ev.target.closest('[data-memfilter]');
     if (mf) { S.memFilter = mf.dataset.memfilter; return paintMembers(); }
@@ -749,6 +871,8 @@ function wireDelegates() {
     if (!b) return;
     const act = b.dataset.act;
     if (act === 'togglePw')   return togglePassword(b);
+    if (act === 'enterShopView') return setViewAs('shop');
+    if (act === 'exitShopView')  return setViewAs('super');
     if (act === 'editShop')    return openShopEditor();
     if (act === 'editProfile') return openProfileEditor();
     if (act === 'saveProfile') return saveProfile(b);

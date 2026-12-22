@@ -51,3 +51,29 @@ BEGIN
   RETURN r;
 END $fn$;
 GRANT EXECUTE ON FUNCTION shop_owner_info() TO authenticated;
+
+-- ---------- เจ้าของแอพมองเห็นข้อมูลร้านและออเดอร์ได้ (อ่านอย่างเดียว) ----------
+-- เดิมกันไว้ตาม requirement แรกว่า "ดูได้แค่ยอดใช้งาน" แต่พอเหลือร้านเดียว
+-- เจ้าของแอพคือคนดูแลระบบจริง จึงต้องเห็นว่าเกิดอะไรขึ้น
+-- หมายเหตุ: ตาราง messages ไม่เปิดให้ เพราะเป็นบทสนทนาส่วนตัวระหว่างลูกค้ากับร้าน
+-- สิทธิ์เขียนยังไม่เปิด: products_write / orders_update ยังผูกกับ app_owns_shop() เท่านั้น
+DROP POLICY IF EXISTS orders_select ON orders;
+CREATE POLICY orders_select ON orders FOR SELECT TO authenticated
+  USING (customer_id = auth.user_id() OR app_owns_shop(shop_id) OR app_is_super());
+
+DROP POLICY IF EXISTS order_items_select ON order_items;
+CREATE POLICY order_items_select ON order_items FOR SELECT TO authenticated
+  USING (EXISTS (SELECT 1 FROM orders o WHERE o.id = order_id
+                 AND (o.customer_id = auth.user_id() OR app_owns_shop(o.shop_id) OR app_is_super())));
+
+DROP POLICY IF EXISTS products_select ON products;
+CREATE POLICY products_select ON products FOR SELECT TO authenticated
+  USING (is_active OR app_owns_shop(shop_id) OR app_is_super());
+
+DROP POLICY IF EXISTS promotions_select ON promotions;
+CREATE POLICY promotions_select ON promotions FOR SELECT TO authenticated
+  USING (is_active OR app_owns_shop(shop_id) OR app_is_super());
+
+DROP POLICY IF EXISTS shop_events_select ON shop_events;
+CREATE POLICY shop_events_select ON shop_events FOR SELECT TO authenticated
+  USING (is_active OR app_owns_shop(shop_id) OR app_is_super());
