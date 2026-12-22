@@ -28,7 +28,8 @@ export function mockQuery(method, path, body) {
     orders_this_month: 0, gmv: 0, per_shop: [{ id: SHOP.id, name: SHOP.name, delivered: 0, revenue: 0 }] };
   if (table === 'rpc/shop_owner_info') return { shop_name: SHOP.name, owner_id: 'seed_owner_imsuk',
     is_placeholder: true, owner_name: null, owner_email: null };
-  if (method === 'PATCH' && table === 'shops') { Object.assign(SHOP, body); return [SHOP]; }
+  if (method === 'PATCH' && table === 'shops')    { Object.assign(SHOP, body);    return [SHOP]; }
+  if (method === 'PATCH' && table === 'profiles') { Object.assign(PROFILE, body); return [PROFILE]; }
   if (method !== 'GET') return [];
   if (table === 'products') return PRODUCTS;
   if (table === 'banners')  return BANNERS;

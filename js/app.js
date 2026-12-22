@@ -31,8 +31,10 @@ async function boot() {
       S.user = MOCK_USER;
       S.profile = { ...(await api.select('profiles'))[0] };
       const as = qp.get('as');                       // ?as=shop | ?as=super สำหรับตรวจหน้าจอ
-      if (as === 'shop')  { S.profile.role = 'shop';  S.shop = (await api.select('shops'))[0]; }
-      if (as === 'super') { S.profile.role = 'super'; }
+      if (as === 'shop' || as === 'super') {        // ทั้งสองบทบาทแก้ไขร้านได้
+        S.profile.role = as;
+        S.shop = (await api.select('shops'))[0];
+      }
     }
     else {
       const sess = await auth.getSession();
@@ -60,9 +62,11 @@ async function loadProfile() {
   const rows = await api.select('profiles', { id: `eq.${uid}`, select: '*', limit: 1 });
   S.profile = rows?.[0] || null;
   S.shop = null;
+  // ร้านมีร้านเดียว เจ้าของร้านและเจ้าของแอพแก้ไขได้ทั้งคู่ (RLS บังคับซ้ำอีกชั้น)
   if (S.profile?.role === 'shop') {
-    const shops = await api.select('shops', { owner_id: `eq.${uid}`, select: '*', limit: 1 });
-    S.shop = shops?.[0] || null;
+    S.shop = (await api.select('shops', { owner_id: `eq.${uid}`, select: '*', limit: 1 }))?.[0] || null;
+  } else if (S.profile?.role === 'super') {
+    S.shop = (await api.select('shops', { select: '*', limit: 1 }))?.[0] || null;
   }
 }
 
@@ -515,6 +519,78 @@ async function saveShop(btn) {
   finally { busy(btn, false); }
 }
 
+/* ===================== แก้ไขโปรไฟล์ตัวเอง (ทุกบทบาท) ===================== */
+function openProfileEditor() {
+  const p = S.profile; if (!p) return;
+  S.draft = { photo_url: p.photo_url || null };
+  const isShopSide = p.role === 'shop' || p.role === 'super';
+  openSheet('แก้ไขโปรไฟล์', `
+    <div class="field"><label class="fl">รูปโปรไฟล์</label>
+      <div class="row">
+        <div id="avPrev" class="av" style="width:64px;height:64px;background:var(--pink-s)">
+          ${p.photo_url ? `<img src="${esc(p.photo_url)}" style="width:100%;height:100%;object-fit:cover">` : roleIcon(p.role)}</div>
+        <div class="grow"><div class="muted">ไฟล์ .jpg หรือ .png ย่อให้อัตโนมัติ</div>
+          <input type="file" accept="image/*" id="avFile" style="margin-top:7px;padding:7px;font-size:12px">
+          ${p.photo_url ? `<button class="btn sm ghost" style="margin-top:7px" data-act="dropPhoto">ลบรูปออก</button>` : ''}
+        </div></div></div>
+    <div class="field"><label class="fl">ชื่อ-นามสกุล *</label><input id="pfName" value="${esc(p.full_name || '')}"></div>
+    <div class="field"><label class="fl">เบอร์โทรศัพท์ *</label>
+      <input id="pfPhone" inputmode="tel" value="${esc(p.phone || '')}" placeholder="08x-xxx-xxxx"></div>
+    <div class="field"><label class="fl">ที่อยู่${isShopSide ? '' : 'สำหรับจัดส่ง'}</label>
+      <textarea id="pfAddr" placeholder="บ้านเลขที่ ถนน ตำบล อำเภอ จังหวัด รหัสไปรษณีย์">${esc(p.address || '')}</textarea></div>
+    <div class="field"><label class="fl">อีเมล</label>
+      <input value="${esc(p.email || '')}" disabled style="background:#F8F2F5;color:var(--muted)">
+      <div class="muted" style="margin-top:5px">อีเมลเป็นตัวระบุบัญชี เปลี่ยนที่นี่ไม่ได้</div></div>
+    <div class="row">
+      <button class="btn ghost" data-act="closeSheet">ยกเลิก</button>
+      <button class="btn" data-act="saveProfile">บันทึก</button>
+    </div>`);
+
+  document.getElementById('avFile')?.addEventListener('change', async ev => {
+    const f = ev.target.files?.[0]; if (!f) return;
+    if (!/^image\//.test(f.type)) return toast('กรุณาเลือกไฟล์รูปภาพ');
+    if (f.size > 5 * 1024 * 1024) return toast('ไฟล์ใหญ่เกิน 5 MB');
+    try {
+      const url = await shrinkImage(f, 256);
+      S.draft.photo_url = url;
+      document.getElementById('avPrev').innerHTML = `<img src="${url}" style="width:100%;height:100%;object-fit:cover">`;
+    } catch { toast('อ่านไฟล์รูปไม่สำเร็จ'); }
+  });
+}
+
+const roleIcon = r => r === 'shop' ? '🏪' : r === 'super' ? '🛡️' : '🙂';
+
+// บอกเฉพาะสิ่งที่ขาดจริง ไม่ไล่ให้กรอกของที่กรอกแล้ว
+const missingProfile = p => [
+  !p.photo_url && 'รูปโปรไฟล์',
+  !p.phone     && 'เบอร์โทร',
+  !p.address   && 'ที่อยู่',
+].filter(Boolean);
+
+async function saveProfile(btn) {
+  const name  = (document.getElementById('pfName')?.value || '').trim();
+  const phone = (document.getElementById('pfPhone')?.value || '').trim();
+  const addr  = (document.getElementById('pfAddr')?.value || '').trim();
+  if (!name) return toast('กรุณากรอกชื่อ-นามสกุล');
+  if (!/^[0-9+\-\s]{9,15}$/.test(phone)) return toast('รูปแบบเบอร์โทรศัพท์ไม่ถูกต้อง');
+  busy(btn, true, 'กำลังบันทึก…');
+  try {
+    const patch = { full_name: name, phone, address: addr, photo_url: S.draft.photo_url };
+    const [row] = await api.update('profiles', { id: `eq.${S.profile.id}` }, patch);
+    S.profile = row || { ...S.profile, ...patch };
+    closeSheet(); toast('บันทึกโปรไฟล์แล้ว'); render();
+  } catch (e) { toast(e.message); }
+  finally { busy(btn, false); }
+}
+
+function dropPhoto() {
+  S.draft.photo_url = null;
+  const prev = document.getElementById('avPrev');
+  if (prev) prev.innerHTML = roleIcon(S.profile.role);
+  document.querySelector('[data-act="dropPhoto"]')?.remove();
+  toast('จะลบรูปเมื่อกดบันทึก');
+}
+
 /* ===================== เพิ่มเติม ===================== */
 async function renderMore(tabs) {
   const p = S.profile;
@@ -522,25 +598,34 @@ async function renderMore(tabs) {
 
   shell('เพิ่มเติม', '', {}, `
     <div class="card"><div class="row">
-      <div class="av" style="background:var(--pink-s)">${p.role === 'shop' ? '🏪' : p.role === 'super' ? '🛡️' : '🙂'}</div>
+      <div class="av" style="background:var(--pink-s)">${p.photo_url
+        ? `<img src="${esc(p.photo_url)}" style="width:100%;height:100%;object-fit:cover">` : roleIcon(p.role)}</div>
       <div class="grow"><b>${esc(p.full_name)}</b>
         <div class="muted">${esc(p.email)}</div>
-        <div class="muted">${esc(p.phone)}</div></div>
+        <div class="muted">${esc(p.phone || 'ยังไม่ได้ใส่เบอร์โทร')}</div></div>
       <span class="chip">${roleTh}</span></div>
-      ${p.address ? `<div class="sep"></div><div class="muted" style="line-height:1.7">📍 ${esc(p.address)}</div>` : ''}
+      <div class="muted" style="line-height:1.7;margin-top:8px">📍 ${esc(p.address || 'ยังไม่ได้ใส่ที่อยู่')}</div>
+      <button class="btn ghost sm" style="width:100%;margin-top:11px" data-act="editProfile">แก้ไขโปรไฟล์ของฉัน</button>
     </div>
+    ${missingProfile(p).length
+      ? `<div class="notice">โปรไฟล์ยังไม่ครบ — ยังขาด<b>${missingProfile(p).join(' · ')}</b>
+         แตะปุ่มด้านบนเพื่อเติมให้ครบ</div>` : ''}
     <div id="extraSlot"></div>
     <div class="notice">กำลังต่อหน้าจอเข้ากับฐานข้อมูลทีละส่วน ตอนนี้ใช้ได้แล้ว: เข้าสู่ระบบ สมัครสมาชิก โปรไฟล์ รายการสินค้า และยอดรวม</div>
     <button class="btn ghost" data-act="logoutAsk">ออกจากระบบ</button>
     <div class="muted" style="text-align:center;margin-top:12px;font-family:ui-monospace,monospace;font-size:11px">${esc(CONFIG.VERSION)}</div>`,
     tabs);
 
-  if (p.role !== 'shop' || !S.shop) return;
+  if (!S.shop || (p.role !== 'shop' && p.role !== 'super')) return;
   const slot = document.getElementById('extraSlot');
   if (!slot) return;
+  const shopIncomplete = !S.shop.logo_url || !S.shop.phone || !S.shop.address;
   slot.innerHTML = `<div class="card">
-    <div class="between"><b>🏪 หน้าร้านของคุณ</b>
+    <div class="between"><b>🏪 ${p.role === 'super' ? 'หน้าร้านในแอพ' : 'หน้าร้านของคุณ'}</b>
       <button class="btn sm ghost" data-act="editShop">ปรับแต่ง</button></div>
+    ${shopIncomplete ? `<div class="notice" style="margin:9px 0 0">ข้อมูลร้านยังไม่ครบ — ยังขาด${
+      [!S.shop.logo_url && 'โลโก้', !S.shop.phone && 'เบอร์โทร', !S.shop.address && 'ที่อยู่']
+        .filter(Boolean).join(' · ')}</div>` : ''}
     <div class="muted" style="margin-top:6px;line-height:1.7">
       ${esc(S.shop.name)}<br>${esc(S.shop.tagline || '')}</div>
     <div style="height:46px;border-radius:12px;margin-top:10px;background:${esc(S.shop.cover)}"></div>
@@ -572,7 +657,10 @@ function wireDelegates() {
     if (!b) return;
     const act = b.dataset.act;
     if (act === 'togglePw')   return togglePassword(b);
-    if (act === 'editShop')   return openShopEditor();
+    if (act === 'editShop')    return openShopEditor();
+    if (act === 'editProfile') return openProfileEditor();
+    if (act === 'saveProfile') return saveProfile(b);
+    if (act === 'dropPhoto')   return dropPhoto();
     if (act === 'saveShop')   return saveShop(b);
     if (act === 'closeSheet') return closeSheet();
     if (act === 'setOwner')   return doSetOwner(b);
