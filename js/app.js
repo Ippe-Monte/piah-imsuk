@@ -173,7 +173,6 @@ async function doRegister(btn) {
   if (!name)  return toast(isShop ? 'กรุณากรอกชื่อเจ้าของร้าน' : 'กรุณากรอกชื่อ-นามสกุล');
   if (!/^[0-9+\-\s]{9,15}$/.test(phone)) return toast('รูปแบบเบอร์โทรศัพท์ไม่ถูกต้อง');
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return toast('รูปแบบอีเมลไม่ถูกต้อง');
-  if (email.toLowerCase() === CONFIG.SUPER_EMAIL) return toast('อีเมลนี้สงวนไว้สำหรับเจ้าของแอพ ไม่สามารถสมัครได้');
   if (!addr) return toast('กรุณากรอกที่อยู่');
   if (pass.length < 8) return toast('รหัสผ่านอย่างน้อย 8 ตัวอักษร');
   if (pass !== pass2)  return toast('รหัสผ่านทั้งสองช่องไม่ตรงกัน');
@@ -192,8 +191,14 @@ async function doRegister(btn) {
   finally { busy(btn, false); }
 }
 
+function roleFor(email, picked) {
+  // สิทธิ์เจ้าของแอพผูกกับอีเมลเดียว ไม่มีให้เลือกในหน้าจอ และฐานข้อมูลบังคับซ้ำอีกชั้น
+  return (email || '').trim().toLowerCase() === CONFIG.SUPER_EMAIL ? 'super' : picked;
+}
+
 async function createProfile({ role, full_name, email, phone, address, shopName, openHours }) {
   const uid = await auth.currentUserId();
+  role = roleFor(email, role);
   const [p] = await api.insert('profiles', { id: uid, role, full_name, email, phone, address });
   S.profile = p;
   if (role === 'shop' && shopName) {
@@ -209,15 +214,17 @@ async function createProfile({ role, full_name, email, phone, address, shopName,
 /* ---- ผู้ใช้ที่เข้าด้วย Google ครั้งแรกยังไม่มีโปรไฟล์ ต้องกรอกเพิ่ม ---- */
 function renderCompleteProfile() {
   const roles = [['customer','🛍️','ลูกค้า','สั่งซื้อสินค้า'], ['shop','🏪','ร้านค้า','เปิดร้านขายของ']];
-  const isShop = S.regRole === 'shop';
+  const isSuper = (S.user?.email || '').toLowerCase() === CONFIG.SUPER_EMAIL;
+  const isShop = !isSuper && S.regRole === 'shop';
   authShell(`
     <h2 class="authh">อีกนิดเดียว</h2>
     <p class="muted" style="margin-top:-8px">เข้าสู่ระบบด้วย <b>${esc(S.user?.email || '')}</b> แล้ว กรอกข้อมูลเพิ่มเพื่อเริ่มใช้งาน</p>
     ${S.err ? `<div class="err">${esc(S.err)}</div>` : ''}
+    ${isSuper ? `<div class="adminhint" style="margin:0 0 14px">🛡️ บัญชีนี้คือ <b>เจ้าของแอพ</b> ระบบตั้งสิทธิ์ให้อัตโนมัติ</div>` : `
     <label class="fl">ใช้งานในฐานะ</label>
     <div class="rolepick">${roles.map(r => `
       <button class="${S.regRole === r[0] ? 'on' : ''}" data-role="${r[0]}">
-        <span class="ic">${r[1]}</span>${r[2]}<small>${r[3]}</small></button>`).join('')}</div>
+        <span class="ic">${r[1]}</span>${r[2]}<small>${r[3]}</small></button>`).join('')}</div>`}
     ${isShop ? `<div class="field"><label class="fl">ชื่อร้าน *</label><input id="rgShop" value="${esc(S.reg.rgShop || '')}"></div>` : ''}
     <div class="field"><label class="fl">ชื่อ-นามสกุล *</label>
       <input id="rgName" value="${esc(S.reg.rgName || S.user?.name || '')}"></div>
@@ -232,14 +239,15 @@ function renderCompleteProfile() {
 async function doCompleteProfile(btn) {
   captureReg();
   const g = k => (S.reg[k] || '').trim();
-  const isShop = S.regRole === 'shop';
+  const isSuper = (S.user?.email || '').toLowerCase() === CONFIG.SUPER_EMAIL;
+  const isShop = !isSuper && S.regRole === 'shop';
   if (isShop && !g('rgShop')) return toast('กรุณากรอกชื่อร้าน');
   if (!g('rgName')) return toast('กรุณากรอกชื่อ-นามสกุล');
   if (!/^[0-9+\-\s]{9,15}$/.test(g('rgPhone'))) return toast('รูปแบบเบอร์โทรศัพท์ไม่ถูกต้อง');
   if (!g('rgAddr')) return toast('กรุณากรอกที่อยู่');
   busy(btn, true, 'กำลังบันทึก…');
   try {
-    await createProfile({ role: S.regRole, full_name: g('rgName'), email: S.user.email,
+    await createProfile({ role: isShop ? 'shop' : 'customer', full_name: g('rgName'), email: S.user.email,
       phone: g('rgPhone'), address: g('rgAddr'), shopName: g('rgShop'), openHours: '' });
     S.err = ''; S.reg = {}; render();
   } catch (e) { S.err = e.message; renderCompleteProfile(); }
@@ -401,9 +409,10 @@ async function renderSuper() {
 }
 
 /* ===================== เพิ่มเติม ===================== */
-function renderMore(tabs) {
+async function renderMore(tabs) {
   const p = S.profile;
   const roleTh = { customer: 'ลูกค้า', shop: 'ร้านค้า', super: 'เจ้าของแอพ' }[p.role];
+
   shell('เพิ่มเติม', '', {}, `
     <div class="card"><div class="row">
       <div class="av" style="background:var(--pink-s)">${p.role === 'shop' ? '🏪' : p.role === 'super' ? '🛡️' : '🙂'}</div>
@@ -413,10 +422,24 @@ function renderMore(tabs) {
       <span class="chip">${roleTh}</span></div>
       ${p.address ? `<div class="sep"></div><div class="muted" style="line-height:1.7">📍 ${esc(p.address)}</div>` : ''}
     </div>
+    <div id="claimSlot"></div>
     <div class="notice">กำลังต่อหน้าจอเข้ากับฐานข้อมูลทีละส่วน ตอนนี้ใช้ได้แล้ว: เข้าสู่ระบบ สมัครสมาชิก โปรไฟล์ รายการสินค้า และยอดรวม</div>
     <button class="btn ghost" data-act="logoutAsk">ออกจากระบบ</button>
     <div class="muted" style="text-align:center;margin-top:12px;font-family:ui-monospace,monospace;font-size:11px">${esc(CONFIG.VERSION)}</div>`,
     tabs);
+
+  if (p.role !== 'shop') return;
+  try {
+    const rows = await api.select('shops', { slug: 'eq.piah-imsuk', select: 'id,name,slug,owner_id', limit: 1 });
+    const c = rows?.[0];
+    if (!c?.owner_id?.startsWith('seed_')) return;
+    const slot = document.getElementById('claimSlot');
+    if (!slot) return;
+    slot.innerHTML = `<div class="card" style="border-left:4px solid var(--green)">
+      <b>🏪 รับโอนร้าน ${esc(c.name)}</b>
+      <div class="muted" style="margin-top:4px;line-height:1.6">ร้านนี้ถูกตั้งไว้ล่วงหน้าพร้อมสินค้า 6 รายการ โปรโมชัน และแคมเปญ ยังรอเจ้าของตัวจริงมารับ</div>
+      <button class="btn green sm" style="width:100%;margin-top:10px" data-act="claimAsk">รับโอนร้านนี้มาเป็นของฉัน</button></div>`;
+  } catch { /* ไม่สำคัญพอจะทำให้หน้าพัง */ }
 }
 
 /* ===================== events ===================== */
@@ -440,6 +463,10 @@ function wireDelegates() {
     if (act === 'forgot')     return toast('ยังไม่เปิดใช้ — รอบถัดไปจะส่งลิงก์ตั้งรหัสใหม่ทางอีเมล');
     if (act === 'retry')      return render();
     if (act === 'logout')     return doLogout();
+    if (act === 'claimAsk')   return confirmSheet({
+      title: 'รับโอนร้านเปี๊ยะอิ่มสุข',
+      message: 'ร้านนี้พร้อมสินค้าและโปรโมชันจะย้ายมาอยู่ใต้บัญชีของคุณ ทำครั้งเดียวและย้อนกลับเองไม่ได้ ยืนยันไหมคะ',
+      confirmText: 'รับโอนร้าน', cancelText: 'ยกเลิก', tone: 'green', onConfirm: doClaim });
     if (act === 'logoutAsk')  return confirmSheet({
       title: 'ออกจากระบบ', message: 'ต้องการออกจากระบบใช่ไหมคะ',
       confirmText: 'ออกจากระบบ', cancelText: 'ยกเลิก', onConfirm: doLogout });
@@ -447,6 +474,16 @@ function wireDelegates() {
 }
 // เลือกบทบาทตอนสมัคร / ตอนกรอกโปรไฟล์เพิ่ม ใช้ตัวเรนเดอร์คนละตัว
 function render2() { S.user && !S.profile ? renderCompleteProfile() : renderAuth(); }
+
+async function doClaim() {
+  try {
+    await api.rpc('claim_shop', { p_slug: 'piah-imsuk' });
+    await loadProfile();
+    S.tab = 'home';
+    toast('รับโอนร้านเรียบร้อยแล้วค่ะ 🏪');
+    render();
+  } catch (e) { toast(e.message); }
+}
 
 async function doLogout() {
   await auth.signOut();
