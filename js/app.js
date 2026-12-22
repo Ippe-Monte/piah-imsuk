@@ -3,7 +3,7 @@ import { LOGO } from './logo.js';
 import * as auth from './auth.js';
 import { api } from './api.js';
 import { MOCK_USER } from './mock.js';
-import { esc, THB, toast, confirmSheet, busy, scenery, topBar, bottomNav,
+import { esc, THB, fmtDT, toast, confirmSheet, busy, scenery, topBar, bottomNav,
          emptyState, errorState, skeletons, GOOGLE_G,
          passwordField, togglePassword, openSheet, closeSheet } from './ui.js';
 
@@ -367,15 +367,17 @@ async function renderShop() {
 
 /* ===================== เจ้าของแอพ ===================== */
 const SUPER_TABS = [
-  { k: 'home',  i: '📈', t: 'ภาพรวม' },
-  { k: 'ban',   i: '📢', t: 'แบนเนอร์' },
-  { k: 'shops', i: '🏪', t: 'ร้านค้า' },
-  { k: 'more',  i: '⋯',  t: 'เพิ่มเติม' },
+  { k: 'home',    i: '📈', t: 'ภาพรวม' },
+  { k: 'members', i: '👥', t: 'สมาชิก' },
+  { k: 'ban',     i: '📢', t: 'แบนเนอร์' },
+  { k: 'shops',   i: '🏪', t: 'ร้านค้า' },
+  { k: 'more',    i: '⋯',  t: 'เพิ่มเติม' },
 ];
 
 async function renderSuper() {
   if (S.tab === 'more') return renderMore(SUPER_TABS);
   if (S.tab === 'shops') return renderSuperShop();
+  if (S.tab === 'members') return renderMembers();
   if (S.tab !== 'home') return shell(SUPER_TABS.find(t => t.k === S.tab).t, 'Superadmin', {},
     emptyState('🚧', 'หน้านี้กำลังต่อเข้ากับฐานข้อมูล จะเปิดใช้ในรอบถัดไป'), SUPER_TABS);
 
@@ -401,6 +403,79 @@ async function renderSuper() {
             <span>${esc(p.name)}</span><span class="muted">${p.delivered} ออเดอร์ · ${THB(p.revenue)}</span></div></div>`).join('')
           || '<div class="muted" style="margin-top:8px">ยังไม่มีข้อมูล</div>'}</div>`;
   } catch (e) { el.screen.innerHTML = errorState(e.message); }
+}
+
+/* ---------- รายชื่อสมาชิกทั้งหมด (เจ้าของแอพ) ---------- */
+const ROLE_TH = { customer: 'ลูกค้า', shop: 'เจ้าของร้าน', super: 'เจ้าของแอพ' };
+const ROLE_CHIP = { customer: '', shop: 'g', super: 'b' };
+
+async function renderMembers() {
+  shell('สมาชิก', 'Superadmin', {}, skeletons(3), SUPER_TABS);
+  try {
+    S.members = await api.rpc('platform_members') || [];
+    el.screen.innerHTML = `
+      <div class="field" style="margin-bottom:10px">
+        <input id="memQ" placeholder="ค้นหาชื่อ อีเมล หรือเบอร์โทร" value="${esc(S.memQ || '')}"></div>
+      <div class="scroll-x" style="margin-bottom:12px" id="memChips"></div>
+      <div id="memList"></div>`;
+    document.getElementById('memQ').addEventListener('input', e => {
+      S.memQ = e.target.value; paintMembers();          // วาดเฉพาะรายการ ช่องค้นหาจึงไม่เสียโฟกัส
+    });
+    paintMembers();
+  } catch (e) { el.screen.innerHTML = errorState(e.message); }
+}
+
+function paintMembers() {
+  const all = S.members || [];
+  const counts = {
+    all: all.length,
+    customer: all.filter(m => m.role === 'customer').length,
+    shop: all.filter(m => m.role === 'shop').length,
+    incomplete: all.filter(m => !m.has_profile).length,
+  };
+  const f = S.memFilter || 'all';
+  const chips = [['all', `ทั้งหมด (${counts.all})`], ['customer', `ลูกค้า (${counts.customer})`],
+                 ['shop', `เจ้าของร้าน (${counts.shop})`], ['incomplete', `ยังไม่สมบูรณ์ (${counts.incomplete})`]];
+  const box = document.getElementById('memChips');
+  if (box) box.innerHTML = chips.map(c =>
+    `<button class="chip ${f === c[0] ? '' : 'grey'}" data-memfilter="${c[0]}">${esc(c[1])}</button>`).join('');
+
+  const q = (S.memQ || '').trim().toLowerCase();
+  const rows = all
+    .filter(m => f === 'all' || (f === 'incomplete' ? !m.has_profile : m.role === f))
+    .filter(m => !q || [m.full_name, m.email, m.phone].some(v => (v || '').toLowerCase().includes(q)));
+
+  const list = document.getElementById('memList');
+  if (!list) return;
+  list.innerHTML = rows.length ? rows.map(m => `
+    <div class="card">
+      <div class="row">
+        <div class="av" style="background:var(--pink-s)">${m.photo_url
+          ? `<img src="${esc(m.photo_url)}" style="width:100%;height:100%;object-fit:cover">`
+          : roleIcon(m.role)}</div>
+        <div class="grow">
+          <b style="font-size:14px">${esc(m.full_name || '(ยังไม่ได้ใส่ชื่อ)')}</b>
+          <div class="muted" style="word-break:break-all">${esc(m.email)}</div>
+          <div class="muted">${esc(m.phone || 'ยังไม่ได้ใส่เบอร์โทร')}</div>
+        </div>
+        ${m.has_profile
+          ? `<span class="chip ${ROLE_CHIP[m.role] || ''}">${ROLE_TH[m.role] || m.role}</span>`
+          : `<span class="chip y">ยังไม่สมบูรณ์</span>`}
+      </div>
+      ${m.address ? `<div class="muted" style="margin-top:7px;line-height:1.6">📍 ${esc(m.address)}</div>` : ''}
+      <div class="between" style="margin-top:9px">
+        <span class="muted">${m.provider === 'google' ? 'เข้าด้วย Google'
+          : m.provider === 'system' ? 'บัญชีระบบ' : 'อีเมล + รหัสผ่าน'}</span>
+        <span class="muted">${m.orders > 0 ? `${m.orders} ออเดอร์ · ` : ''}สมัคร ${fmtDT(m.created_at)}</span>
+      </div>
+    </div>`).join('')
+    : emptyState('🔍', q ? 'ไม่พบสมาชิกที่ตรงกับคำค้น' : 'ยังไม่มีสมาชิกในกลุ่มนี้');
+
+  if (counts.incomplete && f !== 'customer' && f !== 'shop') {
+    list.insertAdjacentHTML('afterbegin',
+      `<div class="notice">มี <b>${counts.incomplete} บัญชี</b> ที่สมัครแล้วแต่ยังไม่ได้กรอกโปรไฟล์ให้ครบ
+       ยังสั่งซื้อไม่ได้จนกว่าจะเข้าสู่ระบบแล้วกรอกต่อ</div>`);
+  }
 }
 
 async function renderSuperShop() {
@@ -651,6 +726,9 @@ function wireDelegates() {
   document.body.addEventListener('click', async ev => {
     const tabBtn = ev.target.closest('[data-tab]');
     if (tabBtn) { S.tab = tabBtn.dataset.tab; return render(); }
+
+    const mf = ev.target.closest('[data-memfilter]');
+    if (mf) { S.memFilter = mf.dataset.memfilter; return paintMembers(); }
 
     const cov = ev.target.closest('[data-cover]');
     if (cov) {

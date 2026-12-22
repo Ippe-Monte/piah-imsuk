@@ -1,4 +1,5 @@
 // ข้อมูลจำลองสำหรับโหมด ?mock=1 — ใช้ตรวจเลย์เอาต์โดยไม่ต้องต่อเซิร์ฟเวอร์
+// ชื่อและอีเมลทั้งหมดในไฟล์นี้เป็นของสมมติ ห้ามใส่ข้อมูลผู้ใช้จริงลงไป (ไฟล์นี้อยู่ใน repo สาธารณะ)
 const SHOP = { id: 'mock-shop', name: 'เปี๊ยะอิ่มสุข', slug: 'piah-imsuk',
   tagline: 'สูตรดั้งเดิม หอมอร่อย...ขนมเปี๊ยะแป้งนุ่ม ไส้แน่น อบสดใหม่ทุกวัน',
   theme: 'pink', cover: 'linear-gradient(135deg,#F49BBB,#B3A2E6)', logo_url: null,
@@ -26,6 +27,18 @@ export function mockQuery(method, path, body) {
   const table = path.slice(1).split('?')[0];
   if (table === 'rpc/platform_stats') return { shops: 1, customers: 3, orders_total: 0,
     orders_this_month: 0, gmv: 0, per_shop: [{ id: SHOP.id, name: SHOP.name, delivered: 0, revenue: 0 }] };
+  if (table === 'rpc/platform_members') return [
+    { id:'u1', full_name:'สมหญิง ใจดี', email:'somying@example.com', phone:'081-111-2222', address:'1 ถ.ทดสอบ กทม.',
+      photo_url:null, role:'shop', has_profile:true, provider:'credential', orders:0, created_at:'2026-12-22T05:15:56Z' },
+    { id:'u2', full_name:'มานี มีนา', email:'manee@example.com', phone:'', address:'',
+      photo_url:null, role:null, has_profile:false, provider:'credential', orders:0, created_at:'2026-12-22T04:57:07Z' },
+    { id:'u3', full_name:'เจ้าของแอพ (ตัวอย่าง)', email:'admin@example.com', phone:'080-000-0000', address:'กทม.',
+      photo_url:null, role:'super', has_profile:true, provider:'credential', orders:0, created_at:'2026-12-22T04:28:16Z' },
+    { id:'u4', full_name:'ปิติ ชูใจ', email:'piti@example.com', phone:'', address:'',
+      photo_url:null, role:null, has_profile:false, provider:'google', orders:0, created_at:'2026-12-22T03:09:10Z' },
+    { id:'u5', full_name:'เจ้าของร้านเปี๊ยะอิ่มสุข', email:'owner@imsuk.local', phone:'081-234-5678', address:'นครปฐม',
+      photo_url:null, role:'customer', has_profile:true, provider:'system', orders:2, created_at:'2026-12-22T01:48:49Z' },
+  ];
   if (table === 'rpc/shop_owner_info') return { shop_name: SHOP.name, owner_id: 'seed_owner_imsuk',
     is_placeholder: true, owner_name: null, owner_email: null };
   if (method === 'PATCH' && table === 'shops')    { Object.assign(SHOP, body);    return [SHOP]; }

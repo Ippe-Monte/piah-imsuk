@@ -6,6 +6,8 @@ export const THB = n => '฿' + Math.round(Number(n) || 0).toLocaleString('th-TH
 const TH_M = ['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
 export const fmtD = s => { if (!s) return '-'; const d = new Date(s + 'T00:00:00');
   return `${d.getDate()} ${TH_M[d.getMonth()]} ${String(d.getFullYear() + 543).slice(-2)}`; };
+export const fmtDT = t => { if (!t) return '-'; const d = new Date(t);
+  return `${d.getDate()} ${TH_M[d.getMonth()]} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`; };
 
 export function toast(text) {
   const slot = document.getElementById('toastSlot');
