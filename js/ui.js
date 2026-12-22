@@ -91,3 +91,34 @@ export const errorState = (text, retry = true) =>
   `<div class="err">${esc(text)}</div>${retry ? `<button class="btn ghost" data-act="retry">ลองใหม่อีกครั้ง</button>` : ''}`;
 export const skeletons = n =>
   Array.from({ length: n }, () => `<div class="skel card"></div>`).join('');
+
+/* ---------- ช่องรหัสผ่านพร้อมปุ่มดูรหัส ---------- */
+export const EYE = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-6.6 10-6.6S22 12 22 12s-3.6 6.6-10 6.6S2 12 2 12Z"/><circle cx="12" cy="12" r="2.9"/></svg>`;
+export const EYE_OFF = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 3.5l17 17"/><path d="M10.6 6.1A9.9 9.9 0 0 1 12 6c6.4 0 10 6 10 6a18 18 0 0 1-3.2 3.9"/><path d="M6.4 7.6A17.6 17.6 0 0 0 2 12s3.6 6.6 10 6.6a10.4 10.4 0 0 0 4-.8"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>`;
+
+// ค่าในช่องไม่หายตอนสลับ เพราะเปลี่ยนแค่ attribute type ไม่ได้วาดใหม่
+export function passwordField(id, label, placeholder, autocomplete = 'current-password') {
+  return `<div class="field"><label class="fl" for="${id}">${esc(label)}</label>
+    <div class="pwwrap">
+      <input id="${id}" type="password" autocomplete="${autocomplete}" placeholder="${esc(placeholder)}">
+      <button type="button" class="pweye" data-act="togglePw" data-target="${id}"
+        aria-label="แสดงรหัสผ่าน" aria-pressed="false" title="แสดงรหัสผ่าน">${EYE}</button>
+    </div></div>`;
+}
+
+export function togglePassword(btn) {
+  const input = document.getElementById(btn.dataset.target);
+  if (!input) return;
+  const show = input.type === 'password';
+  input.type = show ? 'text' : 'password';
+  btn.innerHTML = show ? EYE_OFF : EYE;
+  btn.classList.toggle('on', show);
+  const label = show ? 'ซ่อนรหัสผ่าน' : 'แสดงรหัสผ่าน';
+  btn.setAttribute('aria-label', label);
+  btn.setAttribute('title', label);
+  btn.setAttribute('aria-pressed', String(show));
+  // คืนเคอร์เซอร์ให้ช่องเดิม จะได้พิมพ์ต่อได้ทันที
+  const pos = input.value.length;
+  input.focus();
+  try { input.setSelectionRange(pos, pos); } catch { /* บางเบราว์เซอร์ไม่รองรับกับ type=password */ }
+}

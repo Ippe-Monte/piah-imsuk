@@ -264,3 +264,14 @@ table.tb tr:last-child td{border-bottom:0}
 .btn.ghost .spin,.btn.google .spin{border-color:rgba(0,0,0,.15);border-top-color:var(--muted)}
 @keyframes spin{to{transform:rotate(360deg)}}
 .banner-sm{min-width:100%}
+
+/* ---------- ช่องรหัสผ่านพร้อมปุ่มดูรหัส ---------- */
+.pwwrap{position:relative}
+.pwwrap input{padding-right:46px}
+.pweye{position:absolute;right:5px;top:50%;transform:translateY(-50%);
+  width:36px;height:36px;border-radius:10px;display:flex;align-items:center;justify-content:center;
+  color:var(--muted);background:transparent}
+.pweye:hover{background:#F6EEF2}
+.pweye:active{background:#EFE3EA}
+.pweye svg{width:21px;height:21px;display:block}
+.pweye.on{color:#C4698B}

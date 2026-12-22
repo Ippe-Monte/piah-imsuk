@@ -4,7 +4,8 @@ import * as auth from './auth.js';
 import { api } from './api.js';
 import { MOCK_USER } from './mock.js';
 import { esc, THB, toast, confirmSheet, busy, scenery, topBar, bottomNav,
-         emptyState, errorState, skeletons, GOOGLE_G } from './ui.js';
+         emptyState, errorState, skeletons, GOOGLE_G,
+         passwordField, togglePassword } from './ui.js';
 
 const S = {
   user: null,       // บัญชีจาก Neon Auth
@@ -98,8 +99,7 @@ function renderAuth() {
     <div class="orline">หรือใช้อีเมล</div>
     <div class="field"><label class="fl">อีเมล</label>
       <input id="lgEmail" inputmode="email" autocomplete="username" placeholder="you@mail.com"></div>
-    <div class="field"><label class="fl">รหัสผ่าน</label>
-      <input id="lgPass" type="password" autocomplete="current-password" placeholder="••••••••"></div>
+    ${passwordField('lgPass', 'รหัสผ่าน', '••••••••', 'current-password')}
     <button class="btn" data-act="login">เข้าสู่ระบบ</button>
     <div class="authrow"><button data-act="forgot">ลืมรหัสผ่าน?</button>
       <button data-act="toRegister">สมัครสมาชิก</button></div>`);
@@ -126,8 +126,8 @@ function renderRegister(errHtml) {
       <input id="rgEmail" inputmode="email" value="${v('rgEmail')}" placeholder="you@mail.com"></div>
     <div class="field"><label class="fl">ที่อยู่${isShop ? 'ร้าน' : 'สำหรับจัดส่ง'} *</label>
       <textarea id="rgAddr" placeholder="บ้านเลขที่ ถนน ตำบล อำเภอ จังหวัด รหัสไปรษณีย์">${v('rgAddr')}</textarea></div>
-    <div class="field"><label class="fl">รหัสผ่าน *</label><input id="rgPass" type="password" placeholder="อย่างน้อย 8 ตัวอักษร"></div>
-    <div class="field"><label class="fl">ยืนยันรหัสผ่าน *</label><input id="rgPass2" type="password" placeholder="พิมพ์รหัสผ่านอีกครั้ง"></div>
+    ${passwordField('rgPass', 'รหัสผ่าน *', 'อย่างน้อย 8 ตัวอักษร', 'new-password')}
+    ${passwordField('rgPass2', 'ยืนยันรหัสผ่าน *', 'พิมพ์รหัสผ่านอีกครั้ง', 'new-password')}
     <button class="btn green" data-act="register">ลงทะเบียน</button>
     <div class="orline">หรือ</div>
     ${googleBtn('สมัครด้วย Google')}
@@ -454,6 +454,7 @@ function wireDelegates() {
     const b = ev.target.closest('[data-act]');
     if (!b) return;
     const act = b.dataset.act;
+    if (act === 'togglePw')   return togglePassword(b);
     if (act === 'login')      return doLogin(b);
     if (act === 'google')     return doGoogle(b);
     if (act === 'register')   return doRegister(b);
